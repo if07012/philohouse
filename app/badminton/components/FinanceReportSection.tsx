@@ -1,18 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Button,
-  Card,
-  Col,
-  DatePicker,
-  Divider,
-  Row,
-  Space,
-  Statistic,
-  Typography,
-  message,
-} from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, DatePicker, Statistic, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import type {
@@ -22,10 +11,10 @@ import type {
   IncomeCategory,
   IncomeLineItem,
 } from '../lib/types';
-import { formatCurrency, formatDate } from '../lib/formatUtils';
+import { formatCurrency, formatDateTime } from '../lib/formatUtils';
 import { ResponsiveTable } from './ResponsiveTable';
+import { BarList, EmptyState, Facts, SectionCard } from './ui';
 
-const { Text, Title } = Typography;
 const { RangePicker } = DatePicker;
 
 const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
@@ -55,21 +44,6 @@ function incomeCategoryLabel(category: IncomeCategory | string): string {
 
 function incomeSourceLabel(source: IncomeLineItem['source']): string {
   return source === 'MEMBER' ? 'Tagihan Member' : 'Manual';
-}
-
-function formatDateTime(dateStr: string): string {
-  if (!dateStr) return '-';
-  try {
-    return new Intl.DateTimeFormat('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(dateStr));
-  } catch {
-    return formatDate(dateStr);
-  }
 }
 
 function methodLabel(method: string): string {
@@ -136,12 +110,38 @@ export function FinanceReportSection({
     }
   }, [isActive]);
 
+  const expenseBars = useMemo(
+    () =>
+      (report?.expenseSummary.byCategory ?? [])
+        .slice()
+        .sort((a, b) => b.total - a.total)
+        .map((row) => ({
+          label: expenseCategoryLabel(row.category),
+          value: row.total,
+          display: formatCurrency(row.total),
+        })),
+    [report]
+  );
+
+  const incomeBars = useMemo(
+    () =>
+      (report?.incomeSummary.byCategory ?? [])
+        .slice()
+        .sort((a, b) => b.total - a.total)
+        .map((row) => ({
+          label: incomeCategoryLabel(row.category),
+          value: row.total,
+          display: formatCurrency(row.total),
+        })),
+    [report]
+  );
+
   const incomeColumns: ColumnsType<IncomeLineItem> = [
     {
       title: 'Tanggal',
       dataIndex: 'date',
       key: 'date',
-      render: formatDateTime,
+      render: (v: string) => <span className="bd-money">{formatDateTime(v)}</span>,
       sorter: (a, b) => a.date.localeCompare(b.date),
       defaultSortOrder: 'descend',
     },
@@ -164,7 +164,8 @@ export function FinanceReportSection({
     {
       title: 'Nominal',
       dataIndex: 'amount',
-      render: formatCurrency,
+      align: 'right',
+      render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
       sorter: (a, b) => a.amount - b.amount,
     },
     {
@@ -181,7 +182,7 @@ export function FinanceReportSection({
       title: 'Tanggal',
       dataIndex: 'transactionDate',
       key: 'transactionDate',
-      render: formatDateTime,
+      render: (v: string) => <span className="bd-money">{formatDateTime(v)}</span>,
       sorter: (a, b) => a.transactionDate.localeCompare(b.transactionDate),
       defaultSortOrder: 'descend',
     },
@@ -193,7 +194,8 @@ export function FinanceReportSection({
     {
       title: 'Nominal',
       dataIndex: 'amount',
-      render: formatCurrency,
+      align: 'right',
+      render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
       sorter: (a, b) => a.amount - b.amount,
     },
     {
@@ -204,189 +206,212 @@ export function FinanceReportSection({
     },
   ];
 
+  if (!report) {
+    return (
+      <SectionCard
+        title="Laporan Keuangan"
+        description="Data laporan belum tersedia."
+        actions={
+          <Button onClick={fetchReport} loading={loading}>
+            Muat ulang
+          </Button>
+        }
+      >
+        <EmptyState>Belum ada data laporan untuk ditampilkan.</EmptyState>
+      </SectionCard>
+    );
+  }
+
+  const { kpis, cashReport } = report;
+
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Card>
-        <Space direction="vertical" size="middle" className="w-full">
-          <div>
-            <Title level={4} style={{ margin: 0 }}>
-              Laporan Keuangan
-            </Title>
-            <Text type="secondary">
-              Rekap pendapatan, pengeluaran, dan saldo kas komunitas badminton
-            </Text>
+    <div className="flex flex-col gap-4 lg:gap-6">
+      <SectionCard
+        title="Periode Laporan"
+        description={
+          dateRange
+            ? `Periode ${dateRange[0].format('DD MMM YYYY')} – ${dateRange[1].format('DD MMM YYYY')}`
+            : 'Semua periode — saldo awal dihitung dari 0 jika tidak ada filter tanggal'
+        }
+      >
+        <div className="bd-toolbar">
+          <RangePicker
+            value={dateRange}
+            onChange={(dates) => setDateRange(dates as [dayjs.Dayjs, dayjs.Dayjs] | null)}
+            format="DD MMM YYYY"
+            placeholder={['Dari', 'Sampai']}
+          />
+          <Button type="primary" onClick={fetchReport} loading={loading}>
+            Terapkan Filter
+          </Button>
+          <Button onClick={fetchReport} loading={loading}>
+            Refresh
+          </Button>
+        </div>
+      </SectionCard>
+
+      <div className="bd-kpi-grid">
+        <div className="bd-kpi" data-hero="true">
+          <Statistic
+            title="Saldo Kas"
+            value={kpis.cashBalance}
+            formatter={(v) => formatCurrency(Number(v))}
+            styles={{
+              content: {
+                color: kpis.cashBalance >= 0 ? 'var(--bd-success)' : 'var(--bd-danger)',
+              },
+            }}
+          />
+          <span className="bd-kpi-note">Saldo akhir periode</span>
+        </div>
+        <div className="bd-kpi">
+          <Statistic
+            title="Tagihan Belum Dibayar"
+            value={kpis.totalOutstanding}
+            formatter={(v) => formatCurrency(Number(v))}
+          />
+          <span className="bd-kpi-note">Piutang member</span>
+        </div>
+        <div className="bd-kpi">
+          <Statistic
+            title="Pemasukan Bulan Ini"
+            value={kpis.revenueThisMonth}
+            formatter={(v) => formatCurrency(Number(v))}
+            styles={{ content: { color: 'var(--bd-success)' } }}
+          />
+          <span className="bd-kpi-note">Pembayaran + manual</span>
+        </div>
+        <div className="bd-kpi">
+          <Statistic
+            title="Pengeluaran Bulan Ini"
+            value={kpis.expensesThisMonth}
+            formatter={(v) => formatCurrency(Number(v))}
+            styles={{ content: { color: 'var(--bd-danger)' } }}
+          />
+          <span className="bd-kpi-note">Semua kategori</span>
+        </div>
+        <div className="bd-kpi">
+          <Statistic title="Total Permainan" value={kpis.totalGames} />
+          <span className="bd-kpi-note">Sepanjang periode</span>
+        </div>
+        <div className="bd-kpi">
+          <Statistic title="Member Aktif" value={kpis.activeMembers} />
+          <span className="bd-kpi-note">Bisa ikut permainan</span>
+        </div>
+      </div>
+
+      <div className="bd-split-grid">
+        <SectionCard title="Laporan Kas" description="Alur saldo periode terpilih">
+          <div className="bd-total-block">
+            <div className="bd-total-row">
+              <span>Saldo awal</span>
+              <span className="bd-money">{formatCurrency(cashReport.openingBalance)}</span>
+            </div>
+            <div className="bd-total-row">
+              <span>Pembayaran masuk</span>
+              <span className="bd-money" style={{ color: 'var(--bd-success)' }}>
+                +{formatCurrency(cashReport.totalIncome)}
+              </span>
+            </div>
+            <div className="bd-total-row">
+              <span>Pengeluaran</span>
+              <span className="bd-money" style={{ color: 'var(--bd-danger)' }}>
+                -{formatCurrency(cashReport.totalExpenses)}
+              </span>
+            </div>
+            <div className="bd-total-row" data-emphasis="true">
+              <span>Saldo akhir</span>
+              <span
+                className="bd-money"
+                style={{
+                  color:
+                    cashReport.closingBalance >= 0 ? 'var(--bd-success)' : 'var(--bd-danger)',
+                }}
+              >
+                {formatCurrency(cashReport.closingBalance)}
+              </span>
+            </div>
           </div>
-          <Space wrap className="badminton-filters w-full">
-            <RangePicker
-              value={dateRange}
-              onChange={(dates) =>
-                setDateRange(dates as [dayjs.Dayjs, dayjs.Dayjs] | null)
-              }
-              format="DD MMM YYYY"
-              placeholder={['Dari', 'Sampai']}
-              className="w-full sm:w-auto"
+
+          <div className="mt-5">
+            <div className="bd-section-title mb-1">Kas per Sumber</div>
+            <Facts
+              items={[
+                {
+                  label: 'Pembayaran tagihan',
+                  value: formatCurrency(report.revenueSummary.totalRevenue),
+                },
+                {
+                  label: 'Pendapatan manual',
+                  value: formatCurrency(report.incomeSummary.totalIncome),
+                },
+                {
+                  label: 'Pengeluaran',
+                  value: formatCurrency(report.expenseSummary.totalExpenses),
+                },
+              ]}
             />
-            <Button onClick={fetchReport} loading={loading}>
-              Refresh
-            </Button>
-            <Button type="primary" onClick={fetchReport} loading={loading}>
-              Terapkan Filter
-            </Button>
-          </Space>
-        </Space>
-      </Card>
+          </div>
+        </SectionCard>
 
-      {report && (
-        <>
-          <Row gutter={[16, 16]}>
-            <Col xs={24} sm={12} md={8} lg={4}>
-              <Card size="small">
-                <Statistic
-                  title="Saldo Kas"
-                  value={report.kpis.cashBalance}
-                  formatter={(v) => formatCurrency(Number(v))}
-                  valueStyle={{
-                    color: report.kpis.cashBalance >= 0 ? '#3f8600' : '#cf1322',
-                  }}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} md={8} lg={4}>
-              <Card size="small">
-                <Statistic
-                  title="Tagihan Belum Dibayar"
-                  value={report.kpis.totalOutstanding}
-                  formatter={(v) => formatCurrency(Number(v))}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} md={8} lg={4}>
-              <Card size="small">
-                <Statistic
-                  title="Pemasukan Bulan Ini"
-                  value={report.kpis.revenueThisMonth}
-                  formatter={(v) => formatCurrency(Number(v))}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} md={8} lg={4}>
-              <Card size="small">
-                <Statistic
-                  title="Pengeluaran Bulan Ini"
-                  value={report.kpis.expensesThisMonth}
-                  formatter={(v) => formatCurrency(Number(v))}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} md={8} lg={4}>
-              <Card size="small">
-                <Statistic title="Total Permainan" value={report.kpis.totalGames} />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} md={8} lg={4}>
-              <Card size="small">
-                <Statistic title="Member Aktif" value={report.kpis.activeMembers} />
-              </Card>
-            </Col>
-          </Row>
+        <SectionCard title="Pengeluaran per Kategori" description="Komposisi biaya operasional">
+          {expenseBars.length === 0 ? (
+            <EmptyState>Belum ada pengeluaran.</EmptyState>
+          ) : (
+            <BarList items={expenseBars} tone="brand" />
+          )}
+          <div className="mt-5">
+            <div className="bd-section-title mb-2">Pemasukan Manual per Kategori</div>
+            {incomeBars.length === 0 ? (
+              <EmptyState>Belum ada pendapatan manual.</EmptyState>
+            ) : (
+              <BarList items={incomeBars} tone="accent" />
+            )}
+          </div>
+        </SectionCard>
+      </div>
 
-          <Card title="Laporan Kas" size="small">
-            <Row gutter={[24, 16]}>
-              <Col xs={24} sm={12} md={6}>
-                <Statistic
-                  title="Saldo Awal"
-                  value={report.cashReport.openingBalance}
-                  formatter={(v) => formatCurrency(Number(v))}
-                />
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Statistic
-                  title="Pembayaran Masuk"
-                  value={report.cashReport.totalIncome}
-                  formatter={(v) => formatCurrency(Number(v))}
-                  valueStyle={{ color: '#3f8600' }}
-                  prefix="+"
-                />
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Statistic
-                  title="Pengeluaran"
-                  value={report.cashReport.totalExpenses}
-                  formatter={(v) => formatCurrency(Number(v))}
-                  valueStyle={{ color: '#cf1322' }}
-                  prefix="-"
-                />
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Statistic
-                  title="Saldo Akhir"
-                  value={report.cashReport.closingBalance}
-                  formatter={(v) => formatCurrency(Number(v))}
-                  valueStyle={{
-                    color: report.cashReport.closingBalance >= 0 ? '#3f8600' : '#cf1322',
-                  }}
-                />
-              </Col>
-            </Row>
-            <Divider style={{ margin: '16px 0' }} />
-            <Text type="secondary">
-              {dateRange
-                ? `Periode ${dateRange[0].format('DD MMM YYYY')} – ${dateRange[1].format('DD MMM YYYY')}`
-                : 'Semua periode — saldo awal dihitung dari 0 jika tidak ada filter tanggal'}
-            </Text>
-          </Card>
-
-          <Row gutter={[16, 16]}>
-            <Col xs={24} lg={12}>
-              <Card
-                type="inner"
-                title="Laporan Pemasukan"
-                extra={
-                  <Text type="secondary">
-                    {(report.incomeLines?.length ?? 0)} transaksi ·{' '}
-                    {formatCurrency(report.cashReport.totalIncome)}
-                    {(report.incomeSummary?.totalTransactions ?? 0) > 0 && (
-                      <> · {report.incomeSummary.totalTransactions} manual</>
-                    )}
-                  </Text>
-                }
-              >
-                <ResponsiveTable
-                  rowKey={(record) => `${record.source}-${record.id}`}
-                  size="small"
-                  loading={loading}
-                  dataSource={report.incomeLines ?? []}
-                  columns={incomeColumns}
-                  pagination={{ pageSize: 10, showSizeChanger: true }}
-                  mobileTitleColumnKey="date"
-                />
-              </Card>
-            </Col>
-            <Col xs={24} lg={12}>
-              <Card
-                type="inner"
-                title="Laporan Pengeluaran"
-                extra={
-                  <Text type="secondary">
-                    {report.expenseSummary.totalTransactions} transaksi ·{' '}
-                    {formatCurrency(report.expenseSummary.totalExpenses)}
-                  </Text>
-                }
-              >
-                <ResponsiveTable
-                  rowKey="id"
-                  size="small"
-                  loading={loading}
-                  dataSource={report.expenses}
-                  columns={expenseColumns}
-                  pagination={{ pageSize: 10, showSizeChanger: true }}
-                  mobileTitleColumnKey="transactionDate"
-                />
-              </Card>
-            </Col>
-          </Row>
-        </>
-      )}
-    </Space>
+      <SectionCard
+        title="Rincian Transaksi"
+        description={`${report.incomeLines?.length ?? 0} pemasukan · ${report.expenses.length} pengeluaran`}
+      >
+        <div className="bd-split-grid">
+          <div>
+            <div className="flex items-baseline justify-between gap-3 mb-2">
+              <span className="bd-section-title">Pemasukan</span>
+              <span className="bd-money" style={{ color: 'var(--bd-success)' }}>
+                {formatCurrency(cashReport.totalIncome)}
+              </span>
+            </div>
+            <ResponsiveTable
+              rowKey={(record) => `${record.source}-${record.id}`}
+              size="small"
+              loading={loading}
+              dataSource={report.incomeLines ?? []}
+              columns={incomeColumns}
+              pagination={{ pageSize: 10, showSizeChanger: false }}
+              mobileTitleColumnKey="date"
+            />
+          </div>
+          <div>
+            <div className="flex items-baseline justify-between gap-3 mb-2">
+              <span className="bd-section-title">Pengeluaran</span>
+              <span className="bd-money" style={{ color: 'var(--bd-danger)' }}>
+                {formatCurrency(cashReport.totalExpenses)}
+              </span>
+            </div>
+            <ResponsiveTable
+              rowKey="id"
+              size="small"
+              loading={loading}
+              dataSource={report.expenses}
+              columns={expenseColumns}
+              pagination={{ pageSize: 10, showSizeChanger: false }}
+              mobileTitleColumnKey="transactionDate"
+            />
+          </div>
+        </div>
+      </SectionCard>
+    </div>
   );
 }

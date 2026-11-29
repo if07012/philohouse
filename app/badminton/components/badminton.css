@@ -1,44 +1,964 @@
-/* Horizontal scroll for tables on small screens (fallback / nested tables) */
-.badminton-table-scroll {
+/* Lilac Carnival design tokens (design-system/design.md), scoped to badminton.
+ * Every value below comes from the DS export in design-system/styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:is(.badminton-root, .bd-scope) {
+  /* neutral ramp */
+  --bd-n-100: #fbfafc;
+  --bd-n-150: #f9f9fb;
+  --bd-n-200: #f4f4f8;
+  --bd-n-250: #ecebf3;
+  --bd-n-300: #e1dfeb;
+  --bd-n-400: #c2bed5;
+  --bd-n-450: #ada8c7;
+  --bd-n-500: #9790b5;
+  --bd-n-550: #736a9e;
+  --bd-n-600: #5a5281;
+  --bd-n-700: #363150;
+  --bd-n-800: #211e32;
+  --bd-n-900: #1a1828;
+  /* brand ramp (coral) */
+  --bd-b-150: #fff7f4;
+  --bd-b-200: #fff0eb;
+  --bd-b-250: #ffe5db;
+  --bd-b-350: #febfaa;
+  --bd-b-500: #f96634;
+  --bd-b-600: #bd3303;
+  --bd-b-700: #711e01;
+  /* accent ramp (lilac) */
+  --bd-a-150: #faf7ff;
+  --bd-a-500: #ae79ff;
+  --bd-a-700: #3d00a0;
+  /* semantic */
+  --bd-success: #0fa976;
+  --bd-success-bg: #eafdf7;
+  --bd-warning: #ce8508;
+  --bd-warning-bg: #fff8ec;
+  --bd-danger: #c5173d;
+  --bd-danger-bg: #fef7f9;
+  --bd-info: #888af4;
+  --bd-info-bg: #f8f9ff;
+
+  /* semantic surfaces */
+  --bd-bg: #f4eafe;
+  --bd-fg: #1b1830;
+  --bd-card: #ffffff;
+  --bd-muted: #363150;
+  --bd-border: #f4f4f8;
+  --bd-input: #ecebf3;
+  --bd-brand: #f96634;
+  --bd-primary: #711e01;
+
+  --bd-radius: 0.625rem;
+  --bd-radius-sm: calc(var(--bd-radius) - 4px);
+  --bd-radius-lg: var(--bd-radius);
+  --bd-radius-xl: calc(var(--bd-radius) + 4px);
+
+  --bd-shadow-xs: 0 1px 2px rgba(27, 24, 48, 0.05);
+  --bd-shadow-sm: 0 2px 4px rgba(27, 24, 48, 0.08);
+  --bd-shadow-md: 0 4px 12px rgba(27, 24, 48, 0.12);
+  --bd-shadow-lg: 0 12px 24px rgba(27, 24, 48, 0.16);
+
+  --bd-font-sans: "Source Serif 4", system-ui, sans-serif;
+  --bd-font-display: "Archivo", system-ui, sans-serif;
+  --bd-font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.badminton-root {
+  min-height: 100vh;
+  background: var(--bd-bg);
+  color: var(--bd-fg);
+  font-family: var(--bd-font-sans);
+}
+
+/* Portal surfaces (Modal / Drawer) sit outside .badminton-root; they only need
+ * the tokens, not the page background. */
+.bd-scope {
+  color: var(--bd-fg);
+  font-family: var(--bd-font-sans);
+}
+
+/* ---------- topbar ---------- */
+:is(.badminton-root, .bd-scope) .bd-topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--bd-n-500) 18%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .bd-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  min-width: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--bd-radius);
+  background: var(--bd-primary);
+  color: #fff;
+  font-family: var(--bd-font-display);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+:is(.badminton-root, .bd-scope) .bd-brand-name {
+  font-family: var(--bd-font-display);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+:is(.badminton-root, .bd-scope) .bd-brand-sub {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--bd-muted);
+  white-space: nowrap;
+}
+
+:is(.badminton-root, .bd-scope) .bd-topnav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-topnav a {
+  padding: 7px 12px;
+  border-radius: 999px;
+  color: var(--bd-muted);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+:is(.badminton-root, .bd-scope) .bd-topnav a:hover {
+  background: var(--bd-card);
+  color: var(--bd-fg);
+}
+
+:is(.badminton-root, .bd-scope) .bd-topnav a[data-active="true"] {
+  background: var(--bd-card);
+  color: var(--bd-fg);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--bd-border), var(--bd-shadow-xs);
+}
+
+:is(.badminton-root, .bd-scope) .bd-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bd-a-700);
+  background: var(--bd-a-150);
+  border: 1px solid color-mix(in srgb, var(--bd-a-500) 28%, transparent);
+  white-space: nowrap;
+}
+
+/* ---------- page header ---------- */
+:is(.badminton-root, .bd-scope) .bd-page-header {
+  margin: 20px 0 18px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-page-title {
+  font-family: var(--bd-font-display);
+  font-weight: 700;
+  font-size: clamp(21px, 2.4vw, 26px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--bd-fg);
+  margin: 0;
+}
+
+:is(.badminton-root, .bd-scope) .badminton-page-title {
+  font-family: var(--bd-font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--bd-fg);
+}
+
+:is(.badminton-root, .bd-scope) .badminton-page-subtitle,
+:is(.badminton-root, .bd-scope) .bd-page-sub {
+  color: var(--bd-muted);
+  font-size: 13px;
+  margin: 4px 0 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-page-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* ---------- shell: rail + panel ---------- */
+:is(.badminton-root, .bd-scope) .bd-shell {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  :is(.badminton-root, .bd-scope) .bd-shell {
+    gap: 24px;
+    grid-template-columns: 208px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-shell[data-collapsed="true"] {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+}
+
+:is(.badminton-root, .bd-scope) .bd-rail {
+  display: flex;
+  gap: 6px;
   overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  margin-left: -4px;
-  margin-right: -4px;
-  padding-left: 4px;
-  padding-right: 4px;
-}
-
-.badminton-table-scroll .ant-table {
-  min-width: 100%;
-}
-
-/* Scrollable tabs on mobile */
-.badminton-tabs .ant-tabs-nav {
-  margin-bottom: 12px !important;
-}
-
-.badminton-tabs .ant-tabs-nav-wrap {
-  overflow: visible !important;
-}
-
-.badminton-tabs .ant-tabs-nav-list {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  padding: 8px 0 4px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin-top: -8px;
+  background: var(--bd-bg);
 }
 
-.badminton-tabs .ant-tabs-nav-list::-webkit-scrollbar {
+:is(.badminton-root, .bd-scope) .bd-rail::-webkit-scrollbar {
   display: none;
 }
 
-.badminton-tabs .ant-tabs-tab {
+:is(.badminton-root, .bd-scope) .bd-rail-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--bd-border);
+  background: var(--bd-card);
+  color: var(--bd-muted);
+  font-family: var(--bd-font-sans);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+:is(.badminton-root, .bd-scope) .bd-rail-btn .anticon {
+  font-size: 14px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-rail-btn:hover {
+  color: var(--bd-fg);
+  border-color: color-mix(in srgb, var(--bd-a-500) 45%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .bd-rail-btn:focus-visible {
+  outline: 2px solid var(--bd-brand);
+  outline-offset: 2px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-rail-btn[aria-current="page"] {
+  background: var(--bd-primary);
+  border-color: var(--bd-primary);
+  color: #fff;
+  font-weight: 600;
+}
+
+:is(.badminton-root, .bd-scope) .bd-rail-toggle {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  :is(.badminton-root, .bd-scope) .bd-rail {
+    position: sticky;
+    top: 16px;
+    margin-top: 0;
+    padding-top: 0;
+    background: transparent;
+    flex-direction: column;
+    overflow: visible;
+    gap: 2px;
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-rail-btn {
+    width: 100%;
+    justify-content: flex-start;
+    border-radius: var(--bd-radius);
+    padding: 10px 12px;
+    background: transparent;
+    border-color: transparent;
+    font-size: 13.5px;
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-rail-btn:hover {
+    background: var(--bd-card);
+    border-color: var(--bd-border);
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-rail-btn[aria-current="page"] {
+    background: var(--bd-card);
+    border-color: var(--bd-border);
+    color: var(--bd-fg);
+    box-shadow: inset 3px 0 0 var(--bd-brand), var(--bd-shadow-xs);
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-rail-btn[aria-current="page"] .bd-rail-icon {
+    color: var(--bd-brand);
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-rail-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px 12px;
+    border: 1px dashed transparent;
+    border-radius: var(--bd-radius);
+    background: transparent;
+    color: var(--bd-n-500);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-rail-toggle:hover {
+    color: var(--bd-fg);
+    border-color: var(--bd-border);
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-shell[data-collapsed="true"] .bd-rail-label,
+  :is(.badminton-root, .bd-scope) .bd-shell[data-collapsed="true"] .bd-rail-toggle span {
+    display: none;
+  }
+
+  :is(.badminton-root, .bd-scope) .bd-shell[data-collapsed="true"] .bd-rail-btn,
+  :is(.badminton-root, .bd-scope) .bd-shell[data-collapsed="true"] .bd-rail-toggle {
+    justify-content: center;
+    padding-inline: 0;
+  }
+}
+
+:is(.badminton-root, .bd-scope) .bd-panel {
+  min-width: 0;
+}
+
+/* ---------- cards ---------- */
+:is(.badminton-root, .bd-scope) .bd-card {
+  background: var(--bd-card);
+  border: 1px solid var(--bd-border);
+  border-radius: var(--bd-radius-lg);
+  box-shadow: var(--bd-shadow-sm);
+  padding: 20px;
+}
+
+@media (min-width: 1024px) {
+  :is(.badminton-root, .bd-scope) .bd-card {
+    padding: 24px;
+  }
+}
+
+:is(.badminton-root, .bd-scope) .bd-section-title {
+  font-family: var(--bd-font-display);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--bd-fg);
+  margin: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-section-sub {
+  color: var(--bd-muted);
+  font-size: 12.5px;
+  margin: 2px 0 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+/* ---------- KPI tiles ---------- */
+:is(.badminton-root, .bd-scope) .bd-kpi-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+}
+
+@media (min-width: 1024px) {
+  :is(.badminton-root, .bd-scope) .bd-kpi-grid {
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+
+:is(.badminton-root, .bd-scope) .bd-kpi {
+  padding: 14px 16px;
+  border-radius: var(--bd-radius-lg);
+  background: var(--bd-card);
+  border: 1px solid var(--bd-border);
+  box-shadow: var(--bd-shadow-xs);
+  min-width: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-kpi .ant-statistic-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bd-muted);
+  margin-bottom: 6px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-kpi .ant-statistic-content {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: clamp(12px, 3.6vw, 19px);
+  line-height: 1.2;
+}
+
+:is(.badminton-root, .bd-scope) .bd-kpi .ant-statistic-content-prefix {
   flex-shrink: 0;
-  padding: 8px 12px !important;
+}
+
+:is(.badminton-root, .bd-scope) .bd-kpi .ant-statistic-content-value {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+:is(.badminton-root, .bd-scope) .bd-kpi-note {
+  color: var(--bd-muted);
+  font-size: 12px;
+}
+
+/* KPI variant: accent left edge for the headline metric */
+:is(.badminton-root, .bd-scope) .bd-kpi[data-hero="true"] {
+  background: linear-gradient(135deg, var(--bd-b-150) 0%, var(--bd-card) 60%);
+  border-color: var(--bd-b-250);
+}
+
+/* ---------- money + data numerals ---------- */
+:is(.badminton-root, .bd-scope) .bd-money,
+:is(.badminton-root, .bd-scope) .ant-statistic-content-value,
+:is(.badminton-root, .bd-scope) .ant-table {
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.badminton-root, .bd-scope) .bd-money {
+  font-family: var(--bd-font-mono);
+  font-size: 12.5px;
+}
+
+:is(.badminton-root, .bd-scope) .ant-statistic-content-value {
+  font-family: var(--bd-font-mono);
+  font-weight: 500;
+}
+
+/* ---------- badges ---------- */
+:is(.badminton-root, .bd-scope) .bd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+:is(.badminton-root, .bd-scope) .bd-badge::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+:is(.badminton-root, .bd-scope) .bd-badge[data-tone="success"] {
+  color: var(--bd-success);
+  background: var(--bd-success-bg);
+  border-color: color-mix(in srgb, var(--bd-success) 28%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .bd-badge[data-tone="warning"] {
+  color: var(--bd-warning);
+  background: var(--bd-warning-bg);
+  border-color: color-mix(in srgb, var(--bd-warning) 30%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .bd-badge[data-tone="danger"] {
+  color: var(--bd-danger);
+  background: var(--bd-danger-bg);
+  border-color: color-mix(in srgb, var(--bd-danger) 26%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .bd-badge[data-tone="info"] {
+  color: var(--bd-info);
+  background: var(--bd-info-bg);
+  border-color: color-mix(in srgb, var(--bd-info) 30%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .bd-badge[data-tone="neutral"] {
+  color: var(--bd-muted);
+  background: var(--bd-n-150);
+  border-color: var(--bd-n-250);
+}
+
+:is(.badminton-root, .bd-scope) .bd-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--bd-a-150);
+  border: 1px solid color-mix(in srgb, var(--bd-a-500) 25%, transparent);
+  color: var(--bd-a-700);
+  font-family: var(--bd-font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+:is(.badminton-root, .bd-scope) .bd-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-name-cell .bd-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- bar chart (CSS, token-colored) ---------- */
+:is(.badminton-root, .bd-scope) .bd-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 132px) 1fr auto;
+  gap: 10px;
+  align-items: center;
+  font-size: 12.5px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-label {
+  color: var(--bd-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-track {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bd-n-150);
+  overflow: hidden;
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bd-b-500);
+  min-width: 2px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-fill[data-tone="accent"] {
+  background: var(--bd-a-500);
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-fill[data-tone="info"] {
+  background: var(--bd-info);
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-fill[data-tone="success"] {
+  background: var(--bd-success);
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-fill[data-tone="warning"] {
+  background: var(--bd-warning);
+}
+
+:is(.badminton-root, .bd-scope) .bd-bar-value {
+  font-family: var(--bd-font-mono);
+  font-size: 11.5px;
+  color: var(--bd-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- activity list ---------- */
+:is(.badminton-root, .bd-scope) .bd-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-item {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  gap: 12px;
+  align-items: start;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--bd-n-150);
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 12px;
+  background: var(--bd-b-150);
+  color: var(--bd-b-600);
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-icon[data-tone="success"] {
+  background: var(--bd-success-bg);
+  color: var(--bd-success);
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-icon[data-tone="danger"] {
+  background: var(--bd-danger-bg);
+  color: var(--bd-danger);
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-icon[data-tone="accent"] {
+  background: var(--bd-a-150);
+  color: var(--bd-a-700);
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-body {
+  min-width: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-title {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--bd-fg);
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-meta {
+  font-size: 11.5px;
+  color: var(--bd-muted);
+  margin-top: 1px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-activity-amount {
+  font-family: var(--bd-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- empty state ---------- */
+:is(.badminton-root, .bd-scope) .bd-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--bd-muted);
   font-size: 13px;
 }
 
-/* Mobile card list spacing */
+:is(.badminton-root, .bd-scope) .bd-empty .anticon {
+  font-size: 22px;
+  color: var(--bd-n-400);
+}
+
+/* ---------- toolbar ---------- */
+:is(.badminton-root, .bd-scope) .bd-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
+:is(.badminton-root, .bd-scope) .bd-toolbar .ant-input-search,
+:is(.badminton-root, .bd-scope) .bd-toolbar .ant-select,
+:is(.badminton-root, .bd-scope) .bd-toolbar .ant-picker {
+  max-width: 100%;
+}
+
+@media (max-width: 639px) {
+  :is(.badminton-root, .bd-scope) .bd-toolbar > * {
+    width: 100% !important;
+  }
+}
+
+@media (min-width: 640px) {
+  :is(.badminton-root, .bd-scope) .bd-toolbar .badminton-search {
+    width: 250px !important;
+  }
+}
+
+/* ---------- sidebar / section list (config nav) ---------- */
+:is(.badminton-root, .bd-scope) .bd-subnav {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+:is(.badminton-root, .bd-scope) .bd-subnav button {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bd-border);
+  background: var(--bd-card);
+  color: var(--bd-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+:is(.badminton-root, .bd-scope) .bd-subnav button[aria-current="true"] {
+  border-color: var(--bd-brand);
+  color: var(--bd-b-700);
+  background: var(--bd-b-150);
+  font-weight: 600;
+}
+
+/* ---------- antd alignment ---------- */
+:is(.badminton-root, .bd-scope) .ant-card {
+  border-color: var(--bd-border);
+  box-shadow: var(--bd-shadow-sm);
+}
+
+:is(.badminton-root, .bd-scope) .ant-table {
+  background: transparent;
+}
+
+:is(.badminton-root, .bd-scope) .badminton-table-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+:is(.badminton-root, .bd-scope) .bd-table-pane {
+  max-height: 62vh;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--bd-border);
+  border-radius: var(--bd-radius);
+  background: var(--bd-card);
+}
+
+:is(.badminton-root, .bd-scope) .bd-table-pane .ant-table {
+  border-radius: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-table-pane .ant-table-thead > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bd-n-150);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bd-muted);
+  border-bottom: 1px solid var(--bd-border);
+}
+
+:is(.badminton-root, .bd-scope) .ant-table-tbody > tr > td {
+  font-variant-numeric: tabular-nums;
+  border-bottom-color: var(--bd-n-150);
+}
+
+:is(.badminton-root, .bd-scope) .ant-table-tbody > tr:hover > td {
+  background: var(--bd-a-150);
+}
+
+:is(.badminton-root, .bd-scope) .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: var(--bd-b-150);
+}
+
+:is(.badminton-root, .bd-scope) .ant-tag {
+  border-radius: 999px;
+}
+
+/* status tags mapped onto semantic tokens */
+:is(.badminton-root, .bd-scope) .ant-tag-green {
+  color: var(--bd-success);
+  background: var(--bd-success-bg);
+  border-color: color-mix(in srgb, var(--bd-success) 30%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .ant-tag-blue {
+  color: var(--bd-info);
+  background: var(--bd-info-bg);
+  border-color: color-mix(in srgb, var(--bd-info) 34%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .ant-tag-orange {
+  color: var(--bd-warning);
+  background: var(--bd-warning-bg);
+  border-color: color-mix(in srgb, var(--bd-warning) 30%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .ant-tag-red {
+  color: var(--bd-danger);
+  background: var(--bd-danger-bg);
+  border-color: color-mix(in srgb, var(--bd-danger) 30%, transparent);
+}
+
+:is(.badminton-root, .bd-scope) .ant-btn {
+  font-family: var(--bd-font-sans);
+}
+
+:is(.badminton-root, .bd-scope) .ant-btn-primary:not(:disabled) {
+  box-shadow: var(--bd-shadow-xs);
+}
+
+:is(.badminton-root, .bd-scope) .ant-input:focus,
+:is(.badminton-root, .bd-scope) .ant-input-affix-wrapper-focused,
+:is(.badminton-root, .bd-scope) .ant-select-focused .ant-select-selector,
+:is(.badminton-root, .bd-scope) .ant-picker-focused,
+:is(.badminton-root, .bd-scope) .ant-input-number-focused {
+  border-color: var(--bd-brand) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bd-brand) 22%, transparent) !important;
+}
+
+/* ---------- layout primitives replacing antd grid ---------- */
+:is(.badminton-root, .bd-scope) .bd-form-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+:is(.badminton-root, .bd-scope) .bd-form-grid > .ant-form-item {
+  margin-bottom: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-split-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr;
+}
+
+:is(.badminton-root, .bd-scope) .bd-split-grid > * {
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  :is(.badminton-root, .bd-scope) .bd-split-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* detail drawer: label/value pairs instead of bordered descriptions */
+:is(.badminton-root, .bd-scope) .bd-facts {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--bd-n-150);
+  font-size: 13px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-fact:last-child {
+  border-bottom: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-fact dt {
+  color: var(--bd-muted);
+  flex-shrink: 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-fact dd {
+  margin: 0;
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:is(.badminton-root, .bd-scope) .bd-fact dd .bd-money {
+  font-size: 13px;
+}
+
+/* invoice-style total block */
+:is(.badminton-root, .bd-scope) .bd-total-block {
+  border-radius: var(--bd-radius);
+  border: 1px solid var(--bd-border);
+  background: var(--bd-n-150);
+  padding: 14px 16px;
+}
+
+:is(.badminton-root, .bd-scope) .bd-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--bd-muted);
+  padding: 3px 0;
+}
+
+:is(.badminton-root, .bd-scope) .bd-total-row[data-emphasis="true"] {
+  border-top: 1px dashed var(--bd-n-300);
+  margin-top: 6px;
+  padding-top: 10px;
+  font-size: 14px;
+  color: var(--bd-fg);
+  font-weight: 600;
+}
+
+:is(.badminton-root, .bd-scope) .bd-total-row .bd-money {
+  color: var(--bd-fg);
+}
+
+/* ---------- mobile card list ---------- */
 .badminton-mobile-list {
   display: flex;
   flex-direction: column;
@@ -49,52 +969,44 @@
   padding: 12px !important;
 }
 
-/* Card header actions stack on narrow screens */
-.badminton-card-header-mobile .ant-card-head-wrapper {
+:is(.badminton-root, .bd-scope) .badminton-card-header-mobile .ant-card-head-wrapper {
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.badminton-card-header-mobile .ant-card-extra {
+:is(.badminton-root, .bd-scope) .badminton-card-header-mobile .ant-card-extra {
   margin-inline-start: 0 !important;
   width: 100%;
 }
 
-.badminton-card-header-mobile .ant-card-extra .ant-space {
+:is(.badminton-root, .bd-scope) .badminton-card-header-mobile .ant-card-extra .ant-space {
   width: 100%;
   justify-content: flex-start;
   flex-wrap: wrap;
 }
 
-/* Collapse panel labels on mobile */
-.badminton-collapse-mobile .ant-collapse-header {
+:is(.badminton-root, .bd-scope) .badminton-collapse-mobile .ant-collapse-header {
   align-items: flex-start !important;
 }
 
-.badminton-collapse-mobile .ant-collapse-header-text {
+:is(.badminton-root, .bd-scope) .badminton-collapse-mobile .ant-collapse-header-text {
   flex: 1;
   min-width: 0;
 }
 
-.badminton-collapse-mobile .ant-collapse-extra {
+:is(.badminton-root, .bd-scope) .badminton-collapse-mobile .ant-collapse-extra {
   margin-inline-start: 8px;
   flex-shrink: 0;
 }
 
-/* Filter toolbar full width on mobile */
-.badminton-filters .ant-input-search,
-.badminton-filters .ant-select,
-.badminton-filters .ant-picker {
-  width: 100% !important;
-  max-width: 100% !important;
-}
-
-@media (min-width: 640px) {
-  .badminton-filters .ant-input-search {
-    width: 240px !important;
-  }
-
-  .badminton-filters .ant-select {
-    width: auto !important;
+/* ---------- motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :is(.badminton-root, .bd-scope) *,
+  :is(.badminton-root, .bd-scope) *::before,
+  :is(.badminton-root, .bd-scope) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

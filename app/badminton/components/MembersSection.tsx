@@ -3,20 +3,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
-  Card,
   DatePicker,
-  Descriptions,
   Drawer,
+  Dropdown,
   Form,
   Input,
   Modal,
-  Space,
+  Select,
   Switch,
   Table,
-  Tag,
-  Typography,
   message,
 } from 'antd';
+import {
+  DownOutlined,
+  EditOutlined,
+  EyeOutlined,
+  InboxOutlined,
+  PlusOutlined,
+  StopOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import type {
@@ -25,32 +31,17 @@ import type {
   BillRecord,
   PaymentRecord,
 } from '../lib/types';
+import { formatCurrency, formatDate, initials } from '../lib/formatUtils';
 import { ResponsiveTable } from './ResponsiveTable';
 import { usePanelWidth } from '../lib/useIsMobile';
-
-const { Title, Text } = Typography;
-
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
-function formatDate(dateStr: string): string {
-  if (!dateStr) return '-';
-  try {
-    return new Intl.DateTimeFormat('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    }).format(new Date(dateStr));
-  } catch {
-    return dateStr;
-  }
-}
+import {
+  Avatar,
+  EmptyState,
+  Facts,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+} from './ui';
 
 interface MemberFormValues {
   name: string;
@@ -67,6 +58,7 @@ interface MembersSectionProps {
 export function MembersSection({ initialMembers, initialError }: MembersSectionProps) {
   const [members, setMembers] = useState<MemberWithSummary[]>(initialMembers);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<boolean | undefined>();
   const [loading, setLoading] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -109,13 +101,12 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
 
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return members;
-    return members.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) ||
-        m.phoneNumber.toLowerCase().includes(q)
-    );
-  }, [members, search]);
+    return members.filter((m) => {
+      if (statusFilter !== undefined && m.isActive !== statusFilter) return false;
+      if (!q) return true;
+      return m.name.toLowerCase().includes(q) || m.phoneNumber.toLowerCase().includes(q);
+    });
+  }, [members, search, statusFilter]);
 
   const openDetail = async (member: MemberWithSummary) => {
     setSelectedMember(member);
@@ -210,6 +201,7 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
   const handleDeactivate = (member: MemberWithSummary) => {
     Modal.confirm({
       title: 'Nonaktifkan Member',
+      rootClassName: 'bd-scope',
       content: `Yakin ingin menonaktifkan "${member.name}"? Member nonaktif tidak akan muncul saat memilih pemain permainan.`,
       okText: 'Nonaktifkan',
       okType: 'danger',
@@ -237,103 +229,169 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
       dataIndex: 'name',
       key: 'name',
       sorter: (a, b) => a.name.localeCompare(b.name, 'id'),
-    },
-    {
-      title: 'Nomor HP',
-      dataIndex: 'phoneNumber',
-      key: 'phoneNumber',
-      responsive: ['md'],
+      render: (_, record) => (
+        <div className="bd-name-cell">
+          <Avatar text={initials(record.name)} />
+          <div className="min-w-0">
+            <div className="bd-name">{record.name}</div>
+            <div className="text-xs" style={{ color: 'var(--bd-muted)' }}>
+              {record.phoneNumber || '—'}
+            </div>
+          </div>
+        </div>
+      ),
     },
     {
       title: 'Status',
       dataIndex: 'isActive',
       key: 'isActive',
-      render: (active: boolean) =>
-        active ? <Tag color="green">Aktif</Tag> : <Tag color="default">Nonaktif</Tag>,
-      filters: [
-        { text: 'Aktif', value: true },
-        { text: 'Nonaktif', value: false },
-      ],
-      onFilter: (value, record) => record.isActive === value,
+      width: 108,
+      render: (active: boolean) => (
+        <StatusBadge
+          status={active ? 'ACTIVE' : 'CANCELLED'}
+          label={active ? 'Aktif' : 'Nonaktif'}
+        />
+      ),
     },
     {
-      title: 'Tanggal Bergabung',
+      title: 'Bergabung',
       dataIndex: 'createdDate',
       key: 'createdDate',
-      render: (date: string) => formatDate(date),
+      render: (date: string) => <span className="bd-money">{formatDate(date)}</span>,
       responsive: ['lg'],
     },
     {
-      title: 'Kehadiran',
+      title: 'Hadir',
       key: 'attendance',
-      render: (_, record) => record.summary.attendanceCount,
+      width: 88,
+      align: 'right',
+      render: (_, record) => <span className="bd-money">{record.summary.attendanceCount}</span>,
       sorter: (a, b) => a.summary.attendanceCount - b.summary.attendanceCount,
-      responsive: ['lg'],
     },
     {
       title: 'Total Tagihan',
       key: 'totalBills',
-      render: (_, record) => formatCurrency(record.summary.totalBills),
-      sorter: (a, b) => a.summary.totalBills - b.summary.totalBills,
-    },
-    {
-      title: 'Total Pembayaran',
-      key: 'totalPayments',
-      render: (_, record) => formatCurrency(record.summary.totalPayments),
-      sorter: (a, b) => a.summary.totalPayments - b.summary.totalPayments,
-    },
-    {
-      title: 'Aksi',
-      key: 'actions',
+      align: 'right',
       render: (_, record) => (
-        <Space size="small" wrap>
-          <Button type="link" size="small" onClick={() => openDetail(record)}>
-            Detail
+        <span className="bd-money">{formatCurrency(record.summary.totalBills)}</span>
+      ),
+      sorter: (a, b) => a.summary.totalBills - b.summary.totalBills,
+      responsive: ['md'],
+    },
+    {
+      title: 'Sudah Bayar',
+      key: 'totalPayments',
+      align: 'right',
+      render: (_, record) => (
+        <span className="bd-money">{formatCurrency(record.summary.totalPayments)}</span>
+      ),
+      sorter: (a, b) => a.summary.totalPayments - b.summary.totalPayments,
+      responsive: ['md'],
+    },
+    {
+      title: 'Sisa',
+      key: 'outstanding',
+      align: 'right',
+      render: (_, record) => (
+        <span
+          className="bd-money"
+          style={{
+            color:
+              record.summary.outstandingAmount > 0 ? 'var(--bd-danger)' : 'var(--bd-muted)',
+          }}
+        >
+          {formatCurrency(record.summary.outstandingAmount)}
+        </span>
+      ),
+      sorter: (a, b) => a.summary.outstandingAmount - b.summary.outstandingAmount,
+    },
+    {
+      title: '',
+      key: 'actions',
+      width: 56,
+      align: 'right',
+      render: (_, record) => (
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [
+              { key: 'detail', label: 'Lihat Detail', icon: <EyeOutlined /> },
+              { key: 'edit', label: 'Edit', icon: <EditOutlined /> },
+              ...(record.isActive
+                ? [
+                    { type: 'divider' as const },
+                    {
+                      key: 'deactivate',
+                      label: 'Nonaktifkan',
+                      icon: <StopOutlined />,
+                      danger: true,
+                    },
+                  ]
+                : []),
+            ],
+            onClick: ({ key }) => {
+              if (key === 'detail') openDetail(record);
+              if (key === 'edit') openEdit(record);
+              if (key === 'deactivate') handleDeactivate(record);
+            },
+          }}
+        >
+          <Button type="text" size="small" aria-label={`Aksi untuk ${record.name}`}>
+            <DownOutlined />
           </Button>
-          <Button type="link" size="small" onClick={() => openEdit(record)}>
-            Edit
-          </Button>
-          {record.isActive && (
-            <Button type="link" size="small" danger onClick={() => handleDeactivate(record)}>
-              Nonaktifkan
-            </Button>
-          )}
-        </Space>
+        </Dropdown>
       ),
     },
   ];
 
   return (
     <>
-      <Card
-        className="badminton-card-header-mobile"
+      <PageHeader
         title="Master Member"
-        extra={
-          <Button type="primary" onClick={() => setAddOpen(true)}>
+        description={`${members.filter((m) => m.isActive).length} member aktif dari ${members.length} terdaftar.`}
+        actions={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>
             Tambah Member
           </Button>
         }
-      >
-        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      />
+
+      <SectionCard>
+        <div className="bd-toolbar mb-4">
           <Input.Search
+            className="badminton-search"
             placeholder="Cari nama atau nomor HP..."
             allowClear
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onSearch={() => fetchMembers()}
-            className="w-full max-w-full sm:max-w-md"
+            style={{ width: 260 }}
           />
+          <Select
+            allowClear
+            placeholder="Semua status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            style={{ width: 160 }}
+            options={[
+              { value: true, label: 'Aktif' },
+              { value: false, label: 'Nonaktif' },
+            ]}
+          />
+          <Button onClick={() => fetchMembers()} loading={loading}>
+            Refresh
+          </Button>
+        </div>
 
-          <ResponsiveTable
-            rowKey="id"
-            columns={columns}
-            dataSource={filteredMembers}
-            loading={loading}
-            pagination={{ pageSize: 10, showSizeChanger: true }}
-            mobileTitleColumnKey="name"
-          />
-        </Space>
-      </Card>
+        <ResponsiveTable
+          rowKey="id"
+          columns={columns}
+          dataSource={filteredMembers}
+          loading={loading}
+          pagination={{ pageSize: 10, showSizeChanger: false }}
+          mobileTitleColumnKey="name"
+        />
+      </SectionCard>
 
       <Modal
         title="Tambah Member"
@@ -372,12 +430,12 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
             <Switch checkedChildren="Aktif" unCheckedChildren="Nonaktif" />
           </Form.Item>
           <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit" loading={submitting}>
-                Simpan
-              </Button>
+            <div className="flex gap-2 justify-end">
               <Button onClick={() => setAddOpen(false)}>Batal</Button>
-            </Space>
+              <Button type="primary" htmlType="submit" loading={submitting}>
+                Simpan Member
+              </Button>
+            </div>
           </Form.Item>
         </Form>
       </Modal>
@@ -411,57 +469,84 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
             <Switch checkedChildren="Aktif" unCheckedChildren="Nonaktif" />
           </Form.Item>
           <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit" loading={submitting}>
-                Simpan
-              </Button>
+            <div className="flex gap-2 justify-end">
               <Button onClick={() => setEditOpen(false)}>Batal</Button>
-            </Space>
+              <Button type="primary" htmlType="submit" loading={submitting}>
+                Simpan Perubahan
+              </Button>
+            </div>
           </Form.Item>
         </Form>
       </Modal>
 
       <Drawer
-        title={selectedMember ? `Detail: ${selectedMember.name}` : 'Detail Member'}
+        title="Detail Member"
         open={detailOpen}
         onClose={() => {
           setDetailOpen(false);
           setSelectedMember(null);
         }}
-        width={drawerWidth}
-        styles={drawerWidth === '100%' ? { body: { paddingBottom: 24 } } : undefined}
+        size={drawerWidth}
         loading={detailLoading}
       >
         {selectedMember && (
-          <Space direction="vertical" size="large" style={{ width: '100%' }}>
-            <Descriptions bordered column={1} size="small">
-              <Descriptions.Item label="Nama">{selectedMember.name}</Descriptions.Item>
-              <Descriptions.Item label="Nomor HP">{selectedMember.phoneNumber}</Descriptions.Item>
-              <Descriptions.Item label="Status">
-                {selectedMember.isActive ? (
-                  <Tag color="green">Aktif</Tag>
-                ) : (
-                  <Tag color="default">Nonaktif</Tag>
-                )}
-              </Descriptions.Item>
-              <Descriptions.Item label="Tanggal Bergabung">
-                {formatDate(selectedMember.createdDate)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Total Tagihan">
-                {formatCurrency(selectedMember.summary.totalBills)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Total Pembayaran">
-                {formatCurrency(selectedMember.summary.totalPayments)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Sisa Tagihan">
-                {formatCurrency(selectedMember.summary.outstandingAmount)}
-              </Descriptions.Item>
-            </Descriptions>
+          <div className="flex flex-col gap-6">
+            <div className="flex items-center gap-3">
+              <span className="bd-avatar" style={{ width: 46, height: 46, fontSize: 15 }}>
+                {initials(selectedMember.name)}
+              </span>
+              <div className="min-w-0">
+                <div className="bd-section-title truncate">{selectedMember.name}</div>
+                <div className="bd-section-sub">{selectedMember.phoneNumber || '—'}</div>
+              </div>
+              <div className="ml-auto">
+                <StatusBadge
+                  status={selectedMember.isActive ? 'ACTIVE' : 'CANCELLED'}
+                  label={selectedMember.isActive ? 'Aktif' : 'Nonaktif'}
+                />
+              </div>
+            </div>
+
+            <div className="bd-kpi-grid">
+              <div className="bd-kpi">
+                <div className="bd-kpi-note">Total Tagihan</div>
+                <div className="bd-money" style={{ fontSize: 17, marginTop: 4 }}>
+                  {formatCurrency(selectedMember.summary.totalBills)}
+                </div>
+              </div>
+              <div className="bd-kpi">
+                <div className="bd-kpi-note">Sudah Dibayar</div>
+                <div
+                  className="bd-money"
+                  style={{ fontSize: 17, marginTop: 4, color: 'var(--bd-success)' }}
+                >
+                  {formatCurrency(selectedMember.summary.totalPayments)}
+                </div>
+              </div>
+              <div className="bd-kpi">
+                <div className="bd-kpi-note">Sisa Tagihan</div>
+                <div
+                  className="bd-money"
+                  style={{ fontSize: 17, marginTop: 4, color: 'var(--bd-danger)' }}
+                >
+                  {formatCurrency(selectedMember.summary.outstandingAmount)}
+                </div>
+              </div>
+            </div>
+
+            <Facts
+              items={[
+                { label: 'Nama', value: selectedMember.name },
+                { label: 'Nomor HP', value: selectedMember.phoneNumber || '—' },
+                { label: 'Tanggal Bergabung', value: formatDate(selectedMember.createdDate) },
+                { label: 'Kehadiran', value: `${selectedMember.summary.attendanceCount} permainan` },
+              ]}
+            />
 
             <div>
-              <Title level={5}>Riwayat Kehadiran ({attendance.length})</Title>
+              <div className="bd-section-title mb-2">Riwayat Kehadiran ({attendance.length})</div>
               {attendance.length === 0 ? (
-                <Text type="secondary">Belum ada riwayat kehadiran.</Text>
+                <EmptyState icon={<UserOutlined />}>Belum ada riwayat kehadiran.</EmptyState>
               ) : (
                 <div className="badminton-table-scroll">
                   <Table
@@ -471,7 +556,11 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
                     dataSource={attendance}
                     scroll={{ x: 'max-content' }}
                     columns={[
-                      { title: 'Tanggal', dataIndex: 'gameDate', render: formatDate },
+                      {
+                        title: 'Tanggal',
+                        dataIndex: 'gameDate',
+                        render: (v) => <span className="bd-money">{formatDate(v)}</span>,
+                      },
                       { title: 'Lokasi', dataIndex: 'location', render: (v) => v || '-' },
                     ]}
                   />
@@ -480,9 +569,9 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
             </div>
 
             <div>
-              <Title level={5}>Riwayat Tagihan ({bills.length})</Title>
+              <div className="bd-section-title mb-2">Riwayat Tagihan ({bills.length})</div>
               {bills.length === 0 ? (
-                <Text type="secondary">Belum ada tagihan.</Text>
+                <EmptyState icon={<InboxOutlined />}>Belum ada tagihan.</EmptyState>
               ) : (
                 <div className="badminton-table-scroll">
                   <Table
@@ -492,20 +581,21 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
                     dataSource={bills}
                     scroll={{ x: 'max-content' }}
                     columns={[
-                      { title: 'Tanggal', dataIndex: 'createdDate', render: formatDate },
+                      {
+                        title: 'Tanggal',
+                        dataIndex: 'createdDate',
+                        render: (v) => <span className="bd-money">{formatDate(v)}</span>,
+                      },
                       {
                         title: 'Nominal',
                         dataIndex: 'billAmount',
-                        render: formatCurrency,
+                        align: 'right',
+                        render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
                       },
                       {
                         title: 'Status',
                         dataIndex: 'paymentStatus',
-                        render: (s: string) => {
-                          const color =
-                            s === 'PAID' ? 'green' : s === 'PARTIAL' ? 'orange' : 'red';
-                          return <Tag color={color}>{s}</Tag>;
-                        },
+                        render: (s: string) => <StatusBadge status={s} />,
                       },
                     ]}
                   />
@@ -514,9 +604,9 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
             </div>
 
             <div>
-              <Title level={5}>Riwayat Pembayaran ({payments.length})</Title>
+              <div className="bd-section-title mb-2">Riwayat Pembayaran ({payments.length})</div>
               {payments.length === 0 ? (
-                <Text type="secondary">Belum ada pembayaran.</Text>
+                <EmptyState icon={<InboxOutlined />}>Belum ada pembayaran.</EmptyState>
               ) : (
                 <div className="badminton-table-scroll">
                   <Table
@@ -526,8 +616,17 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
                     dataSource={payments}
                     scroll={{ x: 'max-content' }}
                     columns={[
-                      { title: 'Tanggal', dataIndex: 'paymentDate', render: formatDate },
-                      { title: 'Nominal', dataIndex: 'amount', render: formatCurrency },
+                      {
+                        title: 'Tanggal',
+                        dataIndex: 'paymentDate',
+                        render: (v) => <span className="bd-money">{formatDate(v)}</span>,
+                      },
+                      {
+                        title: 'Nominal',
+                        dataIndex: 'amount',
+                        align: 'right',
+                        render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
+                      },
                       { title: 'Metode', dataIndex: 'paymentMethod' },
                       { title: 'Catatan', dataIndex: 'note', render: (v) => v || '-' },
                     ]}
@@ -535,7 +634,7 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
                 </div>
               )}
             </div>
-          </Space>
+          </div>
         )}
       </Drawer>
     </>

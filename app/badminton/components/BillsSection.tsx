@@ -1,23 +1,23 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
-  Card,
-  Collapse,
   DatePicker,
-  Descriptions,
   Drawer,
   Form,
   Input,
   InputNumber,
+  Segmented,
   Select,
-  Space,
   Table,
-  Tag,
-  Typography,
   message,
 } from 'antd';
+import {
+  InboxOutlined,
+  PayCircleOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import type {
@@ -26,11 +26,15 @@ import type {
   MemberPaymentSummary,
   PaymentMethod,
 } from '../lib/types';
-import { formatCurrency, formatDate } from '../lib/formatUtils';
+import { formatCurrency, formatDateTime } from '../lib/formatUtils';
 import { ResponsiveTable } from './ResponsiveTable';
 import { usePanelWidth } from '../lib/useIsMobile';
-
-const { Text } = Typography;
+import {
+  EmptyState,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+} from './ui';
 
 interface GroupedMemberBills {
   memberId: string;
@@ -50,27 +54,6 @@ const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
   { value: 'TRANSFER', label: 'Transfer' },
   { value: 'QRIS', label: 'QRIS' },
 ];
-
-function formatDateTime(dateStr: string): string {
-  if (!dateStr) return '-';
-  try {
-    return new Intl.DateTimeFormat('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(dateStr));
-  } catch {
-    return formatDate(dateStr);
-  }
-}
-
-function statusTag(status: string) {
-  const color =
-    status === 'PAID' ? 'green' : status === 'PARTIAL' ? 'orange' : 'red';
-  return <Tag color={color}>{status}</Tag>;
-}
 
 function methodLabel(method: string): string {
   const found = PAYMENT_METHODS.find((m) => m.value === method);
@@ -126,6 +109,7 @@ export function BillsSection({
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [view, setView] = useState<'member' | 'all'>('member');
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedBill, setSelectedBill] = useState<BillWithPayments | null>(null);
@@ -288,54 +272,105 @@ export function BillsSection({
     if (initialError) message.error(initialError);
   }, [initialError]);
 
-  const filteredGrouped = grouped.filter((g) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return g.memberName.toLowerCase().includes(q);
-  });
+  const q = search.trim().toLowerCase();
+
+  const filteredGrouped = grouped.filter(
+    (g) => !q || g.memberName.toLowerCase().includes(q)
+  );
+
+  const filteredBills = useMemo(
+    () =>
+      bills.filter((b) => {
+        const matchSearch = !q || b.memberName.toLowerCase().includes(q);
+        const matchStatus = !statusFilter || b.paymentStatus === statusFilter;
+        return matchSearch && matchStatus;
+      }),
+    [bills, q, statusFilter]
+  );
+
+  const stats = useMemo(() => {
+    const total = bills.reduce((s, b) => s + b.billAmount, 0);
+    const paid = bills.reduce((s, b) => s + b.paidAmount, 0);
+    const outstanding = bills.reduce((s, b) => s + b.outstandingAmount, 0);
+    return {
+      total,
+      paid,
+      outstanding,
+      counts: {
+        PAID: bills.filter((b) => b.paymentStatus === 'PAID').length,
+        PARTIAL: bills.filter((b) => b.paymentStatus === 'PARTIAL').length,
+        UNPAID: bills.filter((b) => b.paymentStatus === 'UNPAID').length,
+      },
+    };
+  }, [bills]);
 
   const billColumns: ColumnsType<MemberBillWithDetails> = [
     {
       title: 'Tanggal Main',
       key: 'gameDate',
-      render: (_, r) => formatDateTime(r.gameDate),
+      render: (_, r) => (
+        <div>
+          <div className="bd-name">{formatDateTime(r.gameDate)}</div>
+          <div className="text-xs" style={{ color: 'var(--bd-muted)' }}>
+            {r.gameLocation || 'Tanpa lokasi'}
+          </div>
+        </div>
+      ),
     },
-    { title: 'Lokasi', dataIndex: 'gameLocation', render: (v) => v || '-', responsive: ['md'] },
     {
       title: 'Biaya Hadir',
       dataIndex: 'attendanceFeeAmount',
-      render: formatCurrency,
+      align: 'right',
+      render: (v: number) => (
+        <span className="bd-money">{v > 0 ? formatCurrency(v) : '—'}</span>
+      ),
       responsive: ['lg'],
     },
     {
       title: 'Shuttlecock',
       dataIndex: 'shuttlecockFeeAmount',
-      render: formatCurrency,
+      align: 'right',
+      render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
       responsive: ['lg'],
     },
     {
-      title: 'Total Tagihan',
+      title: 'Total',
       dataIndex: 'billAmount',
-      render: formatCurrency,
+      align: 'right',
+      render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
     },
     {
       title: 'Dibayar',
       dataIndex: 'paidAmount',
-      render: (v) => (v > 0 ? formatCurrency(v) : '-'),
+      align: 'right',
+      render: (v: number) => (
+        <span className="bd-money" style={{ color: v > 0 ? 'var(--bd-success)' : undefined }}>
+          {v > 0 ? formatCurrency(v) : '—'}
+        </span>
+      ),
+      responsive: ['md'],
     },
     {
       title: 'Sisa',
       dataIndex: 'outstandingAmount',
-      render: formatCurrency,
+      align: 'right',
+      render: (v: number) => (
+        <span className="bd-money" style={{ color: v > 0 ? 'var(--bd-danger)' : undefined }}>
+          {formatCurrency(v)}
+        </span>
+      ),
     },
     {
       title: 'Status',
       dataIndex: 'paymentStatus',
-      render: statusTag,
+      width: 140,
+      render: (s: string) => <StatusBadge status={s} />,
     },
     {
-      title: 'Aksi',
+      title: '',
       key: 'actions',
+      width: 90,
+      align: 'right',
       render: (_, record) => (
         <Button type="link" size="small" onClick={() => openBillDetail(record)}>
           {record.paymentStatus === 'PAID' ? 'Detail' : 'Bayar'}
@@ -344,193 +379,292 @@ export function BillsSection({
     },
   ];
 
-  const collapseItems = filteredGrouped.map((group) => ({
-    key: group.memberId,
-    label: (
-      <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2 min-w-0">
-        <Text strong className="truncate">{group.memberName}</Text>
-        <Text type="secondary" className="text-xs sm:text-sm">
-          {group.bills.length} tagihan · Sisa {formatCurrency(group.totalOutstanding)}
-        </Text>
-      </div>
-    ),
-    extra:
-      group.totalOutstanding > 0 ? (
-        <Button
-          type="primary"
-          size="small"
-          onClick={(e) => {
-            e.stopPropagation();
-            openMemberPayment(group);
-          }}
-        >
-          Bayar
+  const allBillColumns: ColumnsType<MemberBillWithDetails> = [
+    {
+      title: 'Member',
+      dataIndex: 'memberName',
+      key: 'memberName',
+      render: (v: string) => <span className="bd-name">{v}</span>,
+    },
+    {
+      title: 'Tanggal',
+      key: 'gameDate',
+      render: (_, r) => <span className="bd-money">{formatDateTime(r.gameDate)}</span>,
+    },
+    {
+      title: 'Total',
+      dataIndex: 'billAmount',
+      align: 'right',
+      render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
+    },
+    {
+      title: 'Dibayar',
+      dataIndex: 'paidAmount',
+      align: 'right',
+      render: (v: number) => (
+        <span className="bd-money" style={{ color: v > 0 ? 'var(--bd-success)' : undefined }}>
+          {v > 0 ? formatCurrency(v) : '—'}
+        </span>
+      ),
+      responsive: ['md'],
+    },
+    {
+      title: 'Sisa',
+      dataIndex: 'outstandingAmount',
+      align: 'right',
+      render: (v: number) => (
+        <span className="bd-money" style={{ color: v > 0 ? 'var(--bd-danger)' : undefined }}>
+          {formatCurrency(v)}
+        </span>
+      ),
+    },
+    {
+      title: 'Status',
+      dataIndex: 'paymentStatus',
+      width: 140,
+      render: (s: string) => <StatusBadge status={s} />,
+    },
+    {
+      title: '',
+      key: 'actions',
+      width: 90,
+      align: 'right',
+      render: (_, record) => (
+        <Button type="link" size="small" onClick={() => openBillDetail(record)}>
+          {record.paymentStatus === 'PAID' ? 'Detail' : 'Bayar'}
         </Button>
-      ) : undefined,
-    children: (
-      <ResponsiveTable
-        rowKey="id"
-        size="small"
-        pagination={false}
-        columns={billColumns}
-        dataSource={group.bills}
-        mobileTitleColumnKey="gameDate"
-      />
-    ),
-  }));
+      ),
+    },
+  ];
 
   return (
     <>
-      <Card title="Tagihan per Member">
-        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-          <div className="badminton-filters w-full">
-            <Space wrap className="w-full">
-              <Input.Search
-                placeholder="Cari member..."
-                allowClear
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full sm:w-[240px]"
-              />
-              <Select
-                allowClear
-                placeholder="Filter status"
-                value={statusFilter}
-                onChange={setStatusFilter}
-                className="w-full sm:w-[160px]"
+      <PageHeader
+        title="Tagihan"
+        description="Biaya hadir dikenakan sekali per member per hari. Pembayaran dialokasikan otomatis ke tagihan terlama."
+        actions={
+          <Button onClick={() => fetchBills()} loading={loading}>
+            Refresh
+          </Button>
+        }
+      />
+
+      <div className="flex flex-col gap-4 lg:gap-6">
+        <div className="bd-kpi-grid">
+          <div className="bd-kpi" data-hero="true">
+            <div className="bd-kpi-note">Total Tagihan</div>
+            <div className="bd-money" style={{ fontSize: 19, marginTop: 6 }}>
+              {formatCurrency(stats.total)}
+            </div>
+            <div className="bd-kpi-note">{bills.length} tagihan</div>
+          </div>
+          <div className="bd-kpi">
+            <div className="bd-kpi-note">Sudah Dibayar</div>
+            <div
+              className="bd-money"
+              style={{ fontSize: 19, marginTop: 6, color: 'var(--bd-success)' }}
+            >
+              {formatCurrency(stats.paid)}
+            </div>
+            <div className="bd-kpi-note">{stats.counts.PAID} tagihan lunas</div>
+          </div>
+          <div className="bd-kpi">
+            <div className="bd-kpi-note">Belum Dibayar</div>
+            <div
+              className="bd-money"
+              style={{ fontSize: 19, marginTop: 6, color: 'var(--bd-warning)' }}
+            >
+              {formatCurrency(stats.outstanding)}
+            </div>
+            <div className="bd-kpi-note">
+              {stats.counts.UNPAID} belum bayar · {stats.counts.PARTIAL} sebagian
+            </div>
+          </div>
+          <div className="bd-kpi">
+            <div className="bd-kpi-note">Member dengan Sisa</div>
+            <div className="bd-money" style={{ fontSize: 19, marginTop: 6 }}>
+              {grouped.filter((g) => g.totalOutstanding > 0).length}
+            </div>
+            <div className="bd-kpi-note">Bisa bayar sekaligus</div>
+          </div>
+        </div>
+
+        <SectionCard>
+          <div className="bd-toolbar mb-4">
+            <Input
+              prefix={<SearchOutlined />}
+              placeholder="Cari member..."
+              allowClear
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="badminton-search"
+              style={{ width: 240 }}
+            />
+            <Select
+              allowClear
+              placeholder="Filter status"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              style={{ width: 170 }}
+              options={[
+                { value: 'UNPAID', label: 'Belum Bayar' },
+                { value: 'PARTIAL', label: 'Sebagian' },
+                { value: 'PAID', label: 'Lunas' },
+              ]}
+            />
+            <div className="ml-auto">
+              <Segmented
+                value={view}
+                onChange={(v) => setView(v as 'member' | 'all')}
                 options={[
-                  { value: 'UNPAID', label: 'Unpaid' },
-                  { value: 'PARTIAL', label: 'Partial' },
-                  { value: 'PAID', label: 'Paid' },
+                  { value: 'member', label: 'Per Member' },
+                  { value: 'all', label: 'Semua Tagihan' },
                 ]}
               />
-              <Button onClick={() => fetchBills()} loading={loading}>
-                Refresh
-              </Button>
-            </Space>
+            </div>
           </div>
 
-          <Text type="secondary">
-            Biaya hadir hanya dikenakan sekali per member per hari. Klik &quot;Bayar&quot; di
-            header member untuk bayar sekaligus (otomatis dialokasikan ke tagihan terlama).
-            Atau bayar per tagihan lewat tombol di tabel.
-          </Text>
+          {view === 'member' ? (
+            filteredGrouped.length === 0 ? (
+              <EmptyState icon={<InboxOutlined />}>Belum ada tagihan.</EmptyState>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {filteredGrouped.map((group) => (
+                  <div
+                    key={group.memberId}
+                    className="bd-card"
+                    style={{ padding: 16, borderRadius: 'var(--bd-radius-xl)' }}
+                  >
+                    <div className="flex items-center flex-wrap gap-3">
+                      <div className="min-w-0">
+                        <div className="bd-name">{group.memberName}</div>
+                        <div className="bd-section-sub">
+                          {group.bills.length} tagihan ·{' '}
+                          {group.bills.filter((b) => b.outstandingAmount > 0).length} belum
+                          lunas
+                        </div>
+                      </div>
+                      <div className="ml-auto flex items-center gap-3">
+                        <div className="text-right">
+                          <div className="bd-kpi-note">Sisa</div>
+                          <div
+                            className="bd-money"
+                            style={{
+                              fontSize: 15,
+                              color:
+                                group.totalOutstanding > 0
+                                  ? 'var(--bd-danger)'
+                                  : 'var(--bd-success)',
+                            }}
+                          >
+                            {formatCurrency(group.totalOutstanding)}
+                          </div>
+                        </div>
+                        {group.totalOutstanding > 0 ? (
+                          <Button
+                            type="primary"
+                            size="small"
+                            icon={<PayCircleOutlined />}
+                            onClick={() => openMemberPayment(group)}
+                          >
+                            Bayar
+                          </Button>
+                        ) : (
+                          <StatusBadge status="PAID" />
+                        )}
+                      </div>
+                    </div>
 
-          {filteredGrouped.length === 0 ? (
-            <Text type="secondary">Belum ada tagihan.</Text>
+                    <div className="mt-4">
+                      <ResponsiveTable
+                        rowKey="id"
+                        size="small"
+                        pagination={false}
+                        columns={billColumns}
+                        dataSource={group.bills}
+                        mobileTitleColumnKey="gameDate"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
           ) : (
-            <Collapse items={collapseItems} className="badminton-collapse-mobile" />
-          )}
-
-          <Card type="inner" title="Semua Tagihan" size="small">
             <ResponsiveTable
               rowKey="id"
               loading={loading}
-              dataSource={bills.filter((b) => {
-                const q = search.trim().toLowerCase();
-                const matchSearch = !q || b.memberName.toLowerCase().includes(q);
-                const matchStatus = !statusFilter || b.paymentStatus === statusFilter;
-                return matchSearch && matchStatus;
-              })}
-              columns={[
-                { title: 'Member', dataIndex: 'memberName', key: 'memberName' },
-                {
-                  title: 'Tanggal',
-                  key: 'gameDate',
-                  render: (_, r) => formatDateTime(r.gameDate),
-                },
-                {
-                  title: 'Hadir',
-                  dataIndex: 'attendanceFeeAmount',
-                  render: (v) => (v > 0 ? formatCurrency(v) : '-'),
-                  responsive: ['lg'],
-                },
-                {
-                  title: 'Shuttlecock',
-                  dataIndex: 'shuttlecockFeeAmount',
-                  render: formatCurrency,
-                  responsive: ['lg'],
-                },
-                {
-                  title: 'Total',
-                  dataIndex: 'billAmount',
-                  render: formatCurrency,
-                },
-                {
-                  title: 'Dibayar',
-                  dataIndex: 'paidAmount',
-                  render: (v) => (v > 0 ? formatCurrency(v) : '-'),
-                  responsive: ['md'],
-                },
-                {
-                  title: 'Status',
-                  dataIndex: 'paymentStatus',
-                  render: statusTag,
-                },
-                {
-                  title: 'Aksi',
-                  key: 'actions',
-                  render: (_, record) => (
-                    <Button type="link" size="small" onClick={() => openBillDetail(record)}>
-                      {record.paymentStatus === 'PAID' ? 'Detail' : 'Bayar'}
-                    </Button>
-                  ),
-                },
-              ]}
-              pagination={{ pageSize: 10 }}
+              dataSource={filteredBills}
+              columns={allBillColumns}
+              pagination={{ pageSize: 10, showSizeChanger: false }}
               mobileTitleColumnKey="memberName"
             />
-          </Card>
-        </Space>
-      </Card>
+          )}
+        </SectionCard>
+      </div>
 
       <Drawer
-        title="Detail Tagihan & Pembayaran"
+        title="Detail Tagihan"
         open={detailOpen}
         onClose={() => {
           setDetailOpen(false);
           setSelectedBill(null);
           paymentForm.resetFields();
         }}
-        width={detailDrawerWidth}
+        size={detailDrawerWidth}
         loading={detailLoading}
       >
         {selectedBill && (
-          <Space direction="vertical" size="large" style={{ width: '100%' }}>
-            <Descriptions bordered size="small" column={1}>
-              <Descriptions.Item label="Member">{selectedBill.memberName}</Descriptions.Item>
-              <Descriptions.Item label="Tanggal Main">
-                {formatDateTime(selectedBill.gameDate)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Lokasi">
-                {selectedBill.gameLocation || '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Biaya Hadir">
-                {selectedBill.attendanceFeeAmount > 0
-                  ? formatCurrency(selectedBill.attendanceFeeAmount)
-                  : '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Shuttlecock">
-                {formatCurrency(selectedBill.shuttlecockFeeAmount)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Total Tagihan">
-                {formatCurrency(selectedBill.billAmount)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Sudah Dibayar">
-                {formatCurrency(selectedBill.paidAmount)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Sisa Tagihan">
-                <Text type={selectedBill.outstandingAmount > 0 ? 'danger' : undefined}>
+          <div className="flex flex-col gap-6">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0">
+                <div className="bd-section-title">{selectedBill.memberName}</div>
+                <div className="bd-section-sub">
+                  {formatDateTime(selectedBill.gameDate)} ·{' '}
+                  {selectedBill.gameLocation || 'Tanpa lokasi'}
+                </div>
+              </div>
+              <div className="ml-auto">
+                <StatusBadge status={selectedBill.paymentStatus} />
+              </div>
+            </div>
+
+            <div className="bd-total-block">
+              <div className="bd-total-row">
+                <span>Biaya hadir</span>
+                <span className="bd-money">
+                  {selectedBill.attendanceFeeAmount > 0
+                    ? formatCurrency(selectedBill.attendanceFeeAmount)
+                    : '—'}
+                </span>
+              </div>
+              <div className="bd-total-row">
+                <span>Shuttlecock</span>
+                <span className="bd-money">
+                  {formatCurrency(selectedBill.shuttlecockFeeAmount)}
+                </span>
+              </div>
+              <div className="bd-total-row">
+                <span>Sudah dibayar</span>
+                <span className="bd-money">{formatCurrency(selectedBill.paidAmount)}</span>
+              </div>
+              <div className="bd-total-row" data-emphasis="true">
+                <span>Sisa tagihan</span>
+                <span
+                  className="bd-money"
+                  style={{
+                    color:
+                      selectedBill.outstandingAmount > 0
+                        ? 'var(--bd-danger)'
+                        : 'var(--bd-success)',
+                  }}
+                >
                   {formatCurrency(selectedBill.outstandingAmount)}
-                </Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="Status">
-                {statusTag(selectedBill.paymentStatus)}
-              </Descriptions.Item>
-            </Descriptions>
+                </span>
+              </div>
+            </div>
 
             {selectedBill.outstandingAmount > 0 && (
-              <Card type="inner" title="Catat Pembayaran" size="small">
+              <SectionCard title="Catat Pembayaran">
                 <Form
                   form={paymentForm}
                   layout="vertical"
@@ -566,23 +700,29 @@ export function BillsSection({
                       }
                       parser={(v) => Number(v?.replace(/\./g, '') || 0)}
                       style={{ width: '100%' }}
-                      addonBefore="Rp"
+                      prefix="Rp"
                     />
                   </Form.Item>
-                  <Form.Item
-                    name="paymentMethod"
-                    label="Metode Pembayaran"
-                    rules={[{ required: true, message: 'Metode wajib dipilih' }]}
-                  >
-                    <Select options={PAYMENT_METHODS} />
-                  </Form.Item>
-                  <Form.Item
-                    name="paymentDate"
-                    label="Tanggal Bayar"
-                    rules={[{ required: true, message: 'Tanggal wajib diisi' }]}
-                  >
-                    <DatePicker showTime style={{ width: '100%' }} format="DD MMM YYYY HH:mm" />
-                  </Form.Item>
+                  <div className="bd-form-grid">
+                    <Form.Item
+                      name="paymentMethod"
+                      label="Metode Pembayaran"
+                      rules={[{ required: true, message: 'Metode wajib dipilih' }]}
+                    >
+                      <Select options={PAYMENT_METHODS} />
+                    </Form.Item>
+                    <Form.Item
+                      name="paymentDate"
+                      label="Tanggal Bayar"
+                      rules={[{ required: true, message: 'Tanggal wajib diisi' }]}
+                    >
+                      <DatePicker
+                        showTime
+                        style={{ width: '100%' }}
+                        format="DD MMM YYYY HH:mm"
+                      />
+                    </Form.Item>
+                  </div>
                   <Form.Item name="note" label="Catatan (opsional)">
                     <Input.TextArea
                       rows={2}
@@ -595,17 +735,15 @@ export function BillsSection({
                     Simpan Pembayaran
                   </Button>
                 </Form>
-              </Card>
+              </SectionCard>
             )}
 
             <div>
-              <Text strong>Riwayat Pembayaran</Text>
+              <div className="bd-section-title mb-2">Riwayat Pembayaran</div>
               {selectedBill.payments.length === 0 ? (
-                <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
-                  Belum ada pembayaran.
-                </Text>
+                <EmptyState icon={<PayCircleOutlined />}>Belum ada pembayaran.</EmptyState>
               ) : (
-                <div className="badminton-table-scroll mt-2">
+                <div className="badminton-table-scroll">
                   <Table
                     rowKey="id"
                     size="small"
@@ -616,38 +754,35 @@ export function BillsSection({
                       {
                         title: 'Tanggal',
                         dataIndex: 'paymentDate',
-                        render: formatDateTime,
+                        render: (v: string) => (
+                          <span className="bd-money">{formatDateTime(v)}</span>
+                        ),
                       },
                       {
                         title: 'Nominal',
                         dataIndex: 'amount',
-                        render: formatCurrency,
+                        align: 'right',
+                        render: (v: number) => (
+                          <span className="bd-money">{formatCurrency(v)}</span>
+                        ),
                       },
                       {
                         title: 'Metode',
                         dataIndex: 'paymentMethod',
                         render: methodLabel,
                       },
-                      {
-                        title: 'Catatan',
-                        dataIndex: 'note',
-                        render: (v) => v || '-',
-                      },
+                      { title: 'Catatan', dataIndex: 'note', render: (v) => v || '-' },
                     ]}
                   />
                 </div>
               )}
             </div>
-          </Space>
+          </div>
         )}
       </Drawer>
 
       <Drawer
-        title={
-          selectedMember
-            ? `Bayar — ${selectedMember.memberName}`
-            : 'Bayar per Member'
-        }
+        title="Bayar per Member"
         open={memberPayOpen}
         onClose={() => {
           setMemberPayOpen(false);
@@ -655,73 +790,91 @@ export function BillsSection({
           memberPaymentForm.resetFields();
           setPreviewAmount(0);
         }}
-        width={memberDrawerWidth}
+        size={memberDrawerWidth}
         loading={memberLoading}
       >
         {selectedMember && (
-          <Space direction="vertical" size="large" style={{ width: '100%' }}>
-            <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}>
-              <Descriptions.Item label="Total Tagihan">
-                {formatCurrency(selectedMember.totalBilled)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Sudah Dibayar">
-                {formatCurrency(selectedMember.totalPaid)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Sisa Tagihan" span={2}>
-                <Text type={selectedMember.totalOutstanding > 0 ? 'danger' : undefined} strong>
-                  {formatCurrency(selectedMember.totalOutstanding)}
-                </Text>
-                <Text type="secondary" style={{ marginLeft: 8 }}>
-                  ({selectedMember.bills.filter((b) => b.outstandingAmount > 0).length} tagihan
-                  belum lunas)
-                </Text>
-              </Descriptions.Item>
-            </Descriptions>
-
-            <div>
-              <Text strong>Daftar Tagihan</Text>
-              <div className="mt-2">
-                <ResponsiveTable
-                  rowKey="id"
-                  size="small"
-                  pagination={false}
-                  dataSource={selectedMember.bills}
-                  mobileTitleColumnKey="gameDate"
-                  columns={[
-                    {
-                      title: 'Tanggal Main',
-                      key: 'gameDate',
-                      dataIndex: 'gameDate',
-                      render: formatDateTime,
-                    },
-                    {
-                      title: 'Total',
-                      dataIndex: 'billAmount',
-                      render: formatCurrency,
-                    },
-                    {
-                      title: 'Dibayar',
-                      dataIndex: 'paidAmount',
-                      render: (v) => (v > 0 ? formatCurrency(v) : '-'),
-                      responsive: ['md'],
-                    },
-                    {
-                      title: 'Sisa',
-                      dataIndex: 'outstandingAmount',
-                      render: formatCurrency,
-                    },
-                    {
-                      title: 'Status',
-                      dataIndex: 'paymentStatus',
-                      render: statusTag,
-                    },
-                  ]}
-                />
+          <div className="flex flex-col gap-6">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0">
+                <div className="bd-section-title">{selectedMember.memberName}</div>
+                <div className="bd-section-sub">
+                  {selectedMember.bills.filter((b) => b.outstandingAmount > 0).length} tagihan
+                  belum lunas
+                </div>
               </div>
             </div>
 
+            <div className="bd-total-block">
+              <div className="bd-total-row">
+                <span>Total tagihan</span>
+                <span className="bd-money">{formatCurrency(selectedMember.totalBilled)}</span>
+              </div>
+              <div className="bd-total-row">
+                <span>Sudah dibayar</span>
+                <span className="bd-money">{formatCurrency(selectedMember.totalPaid)}</span>
+              </div>
+              <div className="bd-total-row" data-emphasis="true">
+                <span>Sisa tagihan</span>
+                <span
+                  className="bd-money"
+                  style={{
+                    color:
+                      selectedMember.totalOutstanding > 0
+                        ? 'var(--bd-danger)'
+                        : 'var(--bd-success)',
+                  }}
+                >
+                  {formatCurrency(selectedMember.totalOutstanding)}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <div className="bd-section-title mb-2">Daftar Tagihan</div>
+              <ResponsiveTable
+                rowKey="id"
+                size="small"
+                pagination={false}
+                dataSource={selectedMember.bills}
+                mobileTitleColumnKey="gameDate"
+                columns={[
+                  {
+                    title: 'Tanggal Main',
+                    key: 'gameDate',
+                    dataIndex: 'gameDate',
+                    render: (v: string) => <span className="bd-money">{formatDateTime(v)}</span>,
+                  },
+                  {
+                    title: 'Total',
+                    dataIndex: 'billAmount',
+                    align: 'right',
+                    render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
+                  },
+                  {
+                    title: 'Sisa',
+                    dataIndex: 'outstandingAmount',
+                    align: 'right',
+                    render: (v: number) => (
+                      <span
+                        className="bd-money"
+                        style={{ color: v > 0 ? 'var(--bd-danger)' : undefined }}
+                      >
+                        {formatCurrency(v)}
+                      </span>
+                    ),
+                  },
+                  {
+                    title: 'Status',
+                    dataIndex: 'paymentStatus',
+                    render: (s: string) => <StatusBadge status={s} />,
+                  },
+                ]}
+              />
+            </div>
+
             {selectedMember.totalOutstanding > 0 && (
-              <Card type="inner" title="Catat Pembayaran" size="small">
+              <SectionCard title="Catat Pembayaran">
                 <Form
                   form={memberPaymentForm}
                   layout="vertical"
@@ -761,12 +914,13 @@ export function BillsSection({
                       }
                       parser={(v) => Number(v?.replace(/\./g, '') || 0)}
                       style={{ width: '100%' }}
-                      addonBefore="Rp"
+                      prefix="Rp"
                     />
                   </Form.Item>
 
                   {previewAmount > 0 && previewAmount <= selectedMember.totalOutstanding && (
-                    <Card type="inner" size="small" title="Preview Alokasi" style={{ marginBottom: 16 }}>
+                    <div className="mb-4">
+                      <div className="bd-section-title mb-2">Preview Alokasi</div>
                       <ResponsiveTable
                         rowKey="billId"
                         size="small"
@@ -778,37 +932,53 @@ export function BillsSection({
                             title: 'Tanggal Main',
                             key: 'gameDate',
                             dataIndex: 'gameDate',
-                            render: formatDateTime,
+                            render: (v: string) => (
+                              <span className="bd-money">{formatDateTime(v)}</span>
+                            ),
                           },
                           {
                             title: 'Sisa Tagihan',
                             dataIndex: 'outstandingAmount',
-                            render: formatCurrency,
+                            align: 'right',
+                            render: (v: number) => (
+                              <span className="bd-money">{formatCurrency(v)}</span>
+                            ),
                           },
                           {
                             title: 'Dialokasikan',
                             dataIndex: 'allocatedAmount',
-                            render: (v) => <Text strong>{formatCurrency(v)}</Text>,
+                            align: 'right',
+                            render: (v: number) => (
+                              <span className="bd-money" style={{ fontWeight: 600 }}>
+                                {formatCurrency(v)}
+                              </span>
+                            ),
                           },
                         ]}
                       />
-                    </Card>
+                    </div>
                   )}
 
-                  <Form.Item
-                    name="paymentMethod"
-                    label="Metode Pembayaran"
-                    rules={[{ required: true, message: 'Metode wajib dipilih' }]}
-                  >
-                    <Select options={PAYMENT_METHODS} />
-                  </Form.Item>
-                  <Form.Item
-                    name="paymentDate"
-                    label="Tanggal Bayar"
-                    rules={[{ required: true, message: 'Tanggal wajib diisi' }]}
-                  >
-                    <DatePicker showTime style={{ width: '100%' }} format="DD MMM YYYY HH:mm" />
-                  </Form.Item>
+                  <div className="bd-form-grid">
+                    <Form.Item
+                      name="paymentMethod"
+                      label="Metode Pembayaran"
+                      rules={[{ required: true, message: 'Metode wajib dipilih' }]}
+                    >
+                      <Select options={PAYMENT_METHODS} />
+                    </Form.Item>
+                    <Form.Item
+                      name="paymentDate"
+                      label="Tanggal Bayar"
+                      rules={[{ required: true, message: 'Tanggal wajib diisi' }]}
+                    >
+                      <DatePicker
+                        showTime
+                        style={{ width: '100%' }}
+                        format="DD MMM YYYY HH:mm"
+                      />
+                    </Form.Item>
+                  </div>
                   <Form.Item name="note" label="Catatan (opsional)">
                     <Input.TextArea
                       rows={2}
@@ -821,17 +991,15 @@ export function BillsSection({
                     Simpan Pembayaran
                   </Button>
                 </Form>
-              </Card>
+              </SectionCard>
             )}
 
             <div>
-              <Text strong>Riwayat Pembayaran</Text>
+              <div className="bd-section-title mb-2">Riwayat Pembayaran</div>
               {selectedMember.payments.length === 0 ? (
-                <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
-                  Belum ada pembayaran.
-                </Text>
+                <EmptyState icon={<PayCircleOutlined />}>Belum ada pembayaran.</EmptyState>
               ) : (
-                <div className="badminton-table-scroll mt-2">
+                <div className="badminton-table-scroll">
                   <Table
                     rowKey="id"
                     size="small"
@@ -842,18 +1010,25 @@ export function BillsSection({
                       {
                         title: 'Tanggal',
                         dataIndex: 'paymentDate',
-                        render: formatDateTime,
+                        render: (v: string) => (
+                          <span className="bd-money">{formatDateTime(v)}</span>
+                        ),
                         responsive: ['md'],
                       },
                       {
                         title: 'Tanggal Main',
                         dataIndex: 'gameDate',
-                        render: formatDateTime,
+                        render: (v: string) => (
+                          <span className="bd-money">{formatDateTime(v)}</span>
+                        ),
                       },
                       {
                         title: 'Nominal',
                         dataIndex: 'amount',
-                        render: formatCurrency,
+                        align: 'right',
+                        render: (v: number) => (
+                          <span className="bd-money">{formatCurrency(v)}</span>
+                        ),
                       },
                       {
                         title: 'Metode',
@@ -871,7 +1046,7 @@ export function BillsSection({
                 </div>
               )}
             </div>
-          </Space>
+          </div>
         )}
       </Drawer>
     </>

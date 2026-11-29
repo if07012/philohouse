@@ -1,11 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Card, Empty, Pagination, Space, Spin, Table, Typography } from 'antd';
+import { Button, Empty, Spin, Table } from 'antd';
 import type { ColumnType, TableProps } from 'antd/es/table';
 import { useIsMobile } from '../lib/useIsMobile';
-
-const { Text } = Typography;
 
 export type ResponsiveColumn<T> = ColumnType<T> & {
   hideOnMobile?: boolean;
@@ -61,6 +59,13 @@ function getRowKeyValue<T extends object>(
   return String(index);
 }
 
+/** A column antd would hide below md (e.g. responsive: ['md']) is hidden in the card list too. */
+function hiddenOnMobile<T>(col: ResponsiveColumn<T>): boolean {
+  if (col.hideOnMobile) return true;
+  if (!col.responsive) return false;
+  return !col.responsive.includes('xs') && !col.responsive.includes('sm');
+}
+
 interface ResponsiveTableProps<T extends object> extends Omit<TableProps<T>, 'columns'> {
   columns: ResponsiveColumn<T>[];
   /** Column key used as card title on mobile; defaults to first non-action column */
@@ -79,49 +84,40 @@ export function ResponsiveTable<T extends object>({
   ...rest
 }: ResponsiveTableProps<T>) {
   const isMobile = useIsMobile();
-  const [mobilePage, setMobilePage] = useState(1);
+  const [visibleCount, setVisibleCount] = useState(10);
 
-  const paginationConfig = useMemo(() => {
-    if (pagination === false) return false;
-    if (typeof pagination === 'object') {
-      return { pageSize: 10, ...pagination };
-    }
-    return { pageSize: 10 };
+  const pageSize = useMemo(() => {
+    if (pagination === false) return Infinity;
+    if (typeof pagination === 'object') return pagination.pageSize ?? 10;
+    return 10;
   }, [pagination]);
 
   if (!isMobile) {
     return (
-      <div className="badminton-table-scroll">
+      <div className="badminton-table-scroll bd-table-pane">
         <Table
           columns={columns}
           dataSource={dataSource}
           loading={loading}
-          pagination={pagination}
+          pagination={false}
           rowKey={rowKey}
           scroll={scroll ?? { x: 'max-content' }}
           size={size}
+          sticky
           {...rest}
         />
       </div>
     );
   }
 
-  const pageSize =
-    paginationConfig === false ? dataSource?.length ?? 0 : paginationConfig.pageSize || 10;
   const allData = dataSource ?? [];
-  const total = paginationConfig === false ? allData.length : paginationConfig.total ?? allData.length;
-  const current =
-    paginationConfig === false ? 1 : paginationConfig.current ?? mobilePage;
-  const start = (current - 1) * pageSize;
-  const pageData =
-    paginationConfig === false ? allData : allData.slice(start, start + pageSize);
+  const shown = Math.max(visibleCount, pageSize);
+  const pageData = allData.slice(0, shown);
 
   const titleCol =
     columns.find((c) => c.key === mobileTitleColumnKey) ??
-    columns.find((c) => c.key !== 'actions' && !c.hideOnMobile);
-  const detailCols = columns.filter(
-    (c) => c.key !== 'actions' && c !== titleCol && !c.hideOnMobile
-  );
+    columns.find((c) => c.key !== 'actions' && !hiddenOnMobile(c));
+  const detailCols = columns.filter((c) => c.key !== 'actions' && c !== titleCol && !hiddenOnMobile(c));
   const actionCol = columns.find((c) => c.key === 'actions');
 
   if (loading && allData.length === 0) {
@@ -143,63 +139,55 @@ export function ResponsiveTable<T extends object>({
           <Spin size="small" />
         </div>
       )}
-      {pageData.map((record, index) => {
-        const rowIndex = start + index;
-        return (
-          <Card
-            key={getRowKeyValue(rowKey, record, rowIndex)}
-            size="small"
-            className="badminton-mobile-card"
-          >
-            {titleCol && (
-              <div className="mb-2">
-                <Text strong className="text-base">
-                  {getColumnValue(titleCol, record, rowIndex)}
-                </Text>
+      {pageData.map((record, rowIndex) => (
+        <div className="bd-card" style={{ padding: 14 }} key={getRowKeyValue(rowKey, record, rowIndex)}>
+          {titleCol && (
+            <div className="mb-2" style={{ fontWeight: 600, fontSize: 14 }}>
+              {getColumnValue(titleCol, record, rowIndex)}
+            </div>
+          )}
+          <div className="flex flex-col gap-1.5">
+            {detailCols.map((col) => (
+              <div
+                key={String(col.key ?? col.dataIndex)}
+                className="flex justify-between items-start gap-3 text-sm"
+              >
+                <span className="shrink-0 max-w-[45%]" style={{ color: 'var(--bd-muted)' }}>
+                  {getColumnTitle(col)}
+                </span>
+                <span className="text-right flex-1 min-w-0 break-words">
+                  {getColumnValue(col, record, rowIndex)}
+                </span>
               </div>
-            )}
-            <Space direction="vertical" size={6} className="w-full">
-              {detailCols.map((col) => (
-                <div
-                  key={String(col.key ?? col.dataIndex)}
-                  className="flex justify-between items-start gap-3 text-sm"
-                >
-                  <Text type="secondary" className="shrink-0 max-w-[45%]">
-                    {getColumnTitle(col)}
-                  </Text>
-                  <span className="text-right flex-1 min-w-0 break-words">
-                    {getColumnValue(col, record, rowIndex)}
-                  </span>
-                </div>
-              ))}
-            </Space>
-            {actionCol?.render && (
-              <div className="mt-3 pt-2 border-t border-gray-100">
-                {(() => {
-                  const rendered = actionCol.render(undefined, record, rowIndex);
-                  if (rendered && typeof rendered === 'object' && 'children' in rendered) {
-                    return (rendered as { children: React.ReactNode }).children;
-                  }
-                  return rendered as React.ReactNode;
-                })()}
-              </div>
-            )}
-          </Card>
-        );
-      })}
-      {paginationConfig !== false && total > pageSize && (
-        <Pagination
-          size="small"
-          current={current}
-          pageSize={pageSize}
-          total={total}
-          onChange={(page) => {
-            setMobilePage(page);
-            paginationConfig.onChange?.(page, pageSize);
-          }}
-          showSizeChanger={false}
-          className="!text-center"
-        />
+            ))}
+          </div>
+          {actionCol?.render && (
+            <div
+              className="mt-3 pt-2 flex justify-end"
+              style={{ borderTop: '1px solid var(--bd-n-150)' }}
+            >
+              {(() => {
+                const rendered = actionCol.render(undefined, record, rowIndex);
+                if (rendered && typeof rendered === 'object' && 'children' in rendered) {
+                  return (rendered as { children: React.ReactNode }).children;
+                }
+                return rendered as React.ReactNode;
+              })()}
+            </div>
+          )}
+        </div>
+      ))}
+      {shown < allData.length && (
+        <Button
+          block
+          onClick={() => setVisibleCount(shown + pageSize)}
+          loading={loading}
+        >
+          Tampilkan {Math.min(pageSize, allData.length - shown)} lagi
+          <span className="ml-1 opacity-60">
+            ({shown}/{allData.length})
+          </span>
+        </Button>
       )}
     </div>
   );

@@ -366,7 +366,7 @@ function OrderFormContent() {
     >
       <div className="min-h-screen bg-[#F5EFE5] pb-28 text-[#4B3528] sm:pb-24">
         <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
-          <header className="mb-8 border-b border-[#4B3528]/10 pb-6 sm:mb-10">
+          <header className="sticky top-0 z-30 -mx-4 mb-8 border-b border-[#4B3528]/10 bg-[#F5EFE5]/95 px-4 pt-4 pb-4 backdrop-blur-md sm:static sm:mx-0 sm:mb-10 sm:bg-transparent sm:px-0 sm:pt-0 sm:pb-6 sm:backdrop-blur-none">
             <Link
               href="/"
               className="text-[11px] uppercase tracking-[0.22em] text-[#A7A18A] transition-colors hover:text-[#8B6246]"

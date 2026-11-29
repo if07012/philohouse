@@ -1,5 +1,6 @@
 import { BadmintonTabs } from '@/app/badminton/components/BadmintonTabs';
 import { BadmintonNav } from '@/app/badminton/components/BadmintonNav';
+import { PageHeader } from '@/app/badminton/components/ui';
 import { getDefaultConfiguration } from '@/app/badminton/lib/sheetHelpers';
 import type {
   GameWithDetails,
@@ -33,17 +34,13 @@ export default async function BadmintonPage() {
   ]);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="mx-auto max-w-7xl px-3 py-4 sm:px-4 sm:py-8">
+    <div className="badminton-root">
+      <div className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6">
         <BadmintonNav active="main" />
-        <div className="mb-6">
-          <h1 className="text-xl sm:text-2xl font-semibold text-gray-900">
-            Badminton Club Finance
-          </h1>
-          <p className="text-sm text-gray-600 mt-1">
-            Manajemen keuangan komunitas badminton
-          </p>
-        </div>
+        <PageHeader
+          title="Badminton Club Finance"
+          description="Kelola member, permainan, tagihan, dan kas komunitas dalam satu tempat."
+        />
 
         <BadmintonTabs
           members={membersResult.members}

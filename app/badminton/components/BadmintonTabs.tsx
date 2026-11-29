@@ -1,8 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Tabs } from 'antd';
-import { useIsMobile } from '../lib/useIsMobile';
+import {
+  DashboardOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  PayCircleOutlined,
+  SettingOutlined,
+  SwapOutlined,
+  TeamOutlined,
+  TrophyOutlined,
+  FundOutlined,
+} from '@ant-design/icons';
+import { OverviewSection } from './OverviewSection';
 import { MembersSection } from './MembersSection';
 import { ConfigSection } from './ConfigSection';
 import { GamesSection } from './GamesSection';
@@ -68,90 +78,147 @@ export function BadmintonTabs({
   incomeSummary,
   incomeError,
 }: BadmintonTabsProps) {
-  const [activeTab, setActiveTab] = useState('members');
+  const [active, setActive] = useState('overview');
+  // Mount a section on first visit, then keep it mounted so its state survives switching.
+  const [visited, setVisited] = useState<string[]>(['overview']);
+  const [collapsed, setCollapsed] = useState(false);
   const activeMembers = members.filter((m) => m.isActive);
-  const isMobile = useIsMobile();
+
+  function go(key: string) {
+    setActive(key);
+    setVisited((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    // Start the new section from the top instead of inheriting the old scroll position.
+    document.querySelector('.bd-shell')?.scrollIntoView({ block: 'start' });
+  }
+
+  const sections = [
+    {
+      key: 'overview',
+      label: 'Ringkasan',
+      icon: <DashboardOutlined />,
+      node: (
+        <OverviewSection
+          report={financeReport}
+          activeMembers={activeMembers.length}
+          onNavigate={go}
+        />
+      ),
+    },
+    {
+      key: 'members',
+      label: 'Master Member',
+      icon: <TeamOutlined />,
+      node: <MembersSection initialMembers={members} initialError={membersError} />,
+    },
+    {
+      key: 'games',
+      label: 'Permainan',
+      icon: <TrophyOutlined />,
+      node: (
+        <GamesSection
+          initialGames={games}
+          activeMembers={activeMembers}
+          config={config}
+          initialError={gamesError}
+          onBillsGenerated={() => go('bills')}
+        />
+      ),
+    },
+    {
+      key: 'bills',
+      label: 'Tagihan',
+      icon: <PayCircleOutlined />,
+      node: (
+        <BillsSection
+          initialBills={bills}
+          initialGrouped={groupedBills}
+          initialError={billsError}
+        />
+      ),
+    },
+    {
+      key: 'finance',
+      label: 'Laporan Keuangan',
+      icon: <FundOutlined />,
+      node: (
+        <FinanceReportSection
+          initialReport={financeReport}
+          initialError={financeError}
+          isActive={active === 'finance'}
+        />
+      ),
+    },
+    {
+      key: 'income',
+      label: 'Catat Pendapatan',
+      icon: <SwapOutlined />,
+      node: (
+        <IncomeSection
+          initialIncome={manualIncome}
+          initialSummary={incomeSummary}
+          initialError={incomeError}
+        />
+      ),
+    },
+    {
+      key: 'expenses',
+      label: 'Catat Pengeluaran',
+      icon: <SwapOutlined />,
+      node: (
+        <ExpensesSection
+          initialExpenses={expenses}
+          initialSummary={expenseSummary}
+          initialError={expensesError}
+        />
+      ),
+    },
+    {
+      key: 'config',
+      label: 'Konfigurasi',
+      icon: <SettingOutlined />,
+      node: <ConfigSection initialConfig={config} initialError={configError} />,
+    },
+  ];
 
   return (
-    <Tabs
-      className="badminton-tabs"
-      activeKey={activeTab}
-      onChange={setActiveTab}
-      size={isMobile ? 'small' : 'middle'}
-      tabBarGutter={isMobile ? 4 : 8}
-      items={[
-        {
-          key: 'members',
-          label: 'Master Member',
-          children: (
-            <MembersSection initialMembers={members} initialError={membersError} />
-          ),
-        },
-        {
-          key: 'games',
-          label: 'Permainan',
-          children: (
-            <GamesSection
-              initialGames={games}
-              activeMembers={activeMembers}
-              config={config}
-              initialError={gamesError}
-              onBillsGenerated={() => setActiveTab('bills')}
-            />
-          ),
-        },
-        {
-          key: 'bills',
-          label: 'Tagihan',
-          children: (
-            <BillsSection
-              initialBills={bills}
-              initialGrouped={groupedBills}
-              initialError={billsError}
-            />
-          ),
-        },
-        {
-          key: 'finance',
-          label: 'Laporan Keuangan',
-          children: (
-            <FinanceReportSection
-              initialReport={financeReport}
-              initialError={financeError}
-              isActive={activeTab === 'finance'}
-            />
-          ),
-        },
-        {
-          key: 'income',
-          label: 'Catat Pendapatan',
-          children: (
-            <IncomeSection
-              initialIncome={manualIncome}
-              initialSummary={incomeSummary}
-              initialError={incomeError}
-            />
-          ),
-        },
-        {
-          key: 'expenses',
-          label: 'Catat Pengeluaran',
-          children: (
-            <ExpensesSection
-              initialExpenses={expenses}
-              initialSummary={expenseSummary}
-              initialError={expensesError}
-            />
-          ),
-        },
-        {
-          key: 'config',
-          label: 'Konfigurasi',
-          children: (
-            <ConfigSection initialConfig={config} initialError={configError} />
-          ),
-        },
-      ]}
-    />
+    <div className="bd-shell" data-collapsed={collapsed}>
+      <nav className="bd-rail" aria-label="Bagian badminton">
+        {sections.map((section) => (
+          <button
+            key={section.key}
+            type="button"
+            className="bd-rail-btn"
+            title={collapsed ? section.label : undefined}
+            aria-current={active === section.key ? 'page' : undefined}
+            onClick={() => go(section.key)}
+          >
+            <span className="bd-rail-icon" aria-hidden="true">
+              {section.icon}
+            </span>
+            <span className="bd-rail-label">{section.label}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          className="bd-rail-toggle"
+          aria-label={collapsed ? 'Perluas menu' : 'Ciutkan menu'}
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((v) => !v)}
+        >
+          {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+          <span>Ciutkan</span>
+        </button>
+      </nav>
+
+      <div className="bd-panel">
+        {sections
+          .filter((section) => visited.includes(section.key))
+          .map((section) => (
+            <div key={section.key} hidden={active !== section.key}>
+              {section.node}
+            </div>
+          ))}
+      </div>
+    </div>
   );
 }

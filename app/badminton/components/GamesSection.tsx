@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
-  Card,
   DatePicker,
-  Descriptions,
   Drawer,
   Form,
   Input,
@@ -14,10 +12,15 @@ import {
   Select,
   Space,
   Table,
-  Tag,
   Typography,
   message,
 } from 'antd';
+import {
+  CalendarOutlined,
+  FileTextOutlined,
+  PlusOutlined,
+  TrophyOutlined,
+} from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import type {
@@ -26,11 +29,20 @@ import type {
   Member,
   SystemConfiguration,
 } from '../lib/types';
-import { formatCurrency } from '../lib/formatUtils';
+import { formatCurrency, formatDateTime, initials } from '../lib/formatUtils';
 import { ResponsiveTable } from './ResponsiveTable';
 import { useIsMobile, usePanelWidth } from '../lib/useIsMobile';
+import {
+  Avatar,
+  Badge,
+  EmptyState,
+  Facts,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+} from './ui';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 interface CreateGameFormValues {
   gameDate: dayjs.Dayjs;
@@ -49,21 +61,6 @@ interface GamesSectionProps {
   onBillsGenerated?: () => void;
 }
 
-function formatDateTime(dateStr: string): string {
-  if (!dateStr) return '-';
-  try {
-    return new Intl.DateTimeFormat('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(dateStr));
-  } catch {
-    return dateStr;
-  }
-}
-
 export function GamesSection({
   initialGames,
   activeMembers,
@@ -73,6 +70,7 @@ export function GamesSection({
 }: GamesSectionProps) {
   const [games, setGames] = useState<GameWithDetails[]>(initialGames);
   const [loading, setLoading] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<string | undefined>();
   const [createOpen, setCreateOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -128,6 +126,11 @@ export function GamesSection({
       ),
     [games]
   );
+
+  const filteredGames = useMemo(() => {
+    if (!statusFilter) return games;
+    return games.filter((g) => g.status === statusFilter);
+  }, [games, statusFilter]);
 
   const fetchPreview = useCallback(async (count: number, game: GameWithDetails) => {
     try {
@@ -219,6 +222,7 @@ export function GamesSection({
   const handleBatchGenerate = () => {
     Modal.confirm({
       title: 'Generate Tagihan Semua',
+      rootClassName: 'bd-scope',
       content: (
         <div>
           <p>
@@ -251,39 +255,77 @@ export function GamesSection({
       title: 'Tanggal Main',
       dataIndex: 'gameDate',
       key: 'gameDate',
-      render: formatDateTime,
+      render: (v: string, record) => (
+        <div>
+          <div className="bd-name">{formatDateTime(v)}</div>
+          <div className="text-xs" style={{ color: 'var(--bd-muted)' }}>
+            {record.location || 'Tanpa lokasi'}
+          </div>
+        </div>
+      ),
       sorter: (a, b) => a.gameDate.localeCompare(b.gameDate),
       defaultSortOrder: 'descend',
     },
     {
-      title: 'Lokasi',
-      dataIndex: 'location',
-      key: 'location',
-      render: (v: string) => v || '-',
-      responsive: ['md'],
-    },
-    {
       title: 'Pemain',
       key: 'players',
-      render: (_, record) => record.players.map((p) => p.memberName).join(', '),
+      render: (_, record) => (
+        <div className="flex items-center" style={{ marginLeft: -6 }}>
+          {record.players.map((p) => (
+            <span
+              key={p.id}
+              title={p.memberName}
+              className="bd-avatar"
+              style={{ marginLeft: -6, width: 26, height: 26, fontSize: 10 }}
+            >
+              {initials(p.memberName)}
+            </span>
+          ))}
+          <span className="ml-2 text-xs" style={{ color: 'var(--bd-muted)' }}>
+            {record.players.map((p) => p.memberName.split(' ')[0]).join(', ')}
+          </span>
+        </div>
+      ),
+      responsive: ['md'],
     },
     {
       title: 'Shuttlecock',
       key: 'shuttlecock',
+      align: 'right',
+      render: (_, record) => (
+        <span className="bd-money">
+          {record.settlement ? `${record.settlement.shuttlecockUsed} pcs` : '—'}
+        </span>
+      ),
+      responsive: ['lg'],
+    },
+    {
+      title: 'Tagihan',
+      key: 'bill',
+      align: 'right',
       render: (_, record) =>
-        record.settlement ? record.settlement.shuttlecockUsed : '-',
+        record.settlement ? (
+          <span className="bd-money">{formatCurrency(record.settlement.totalBillAmount)}</span>
+        ) : (
+          <span className="bd-money">—</span>
+        ),
       responsive: ['lg'],
     },
     {
       title: 'Status',
       dataIndex: 'status',
       key: 'status',
-      render: (status: string) =>
-        status === 'FINISHED' ? (
-          <Tag color="green">Selesai</Tag>
-        ) : (
-          <Tag color="blue">Aktif</Tag>
-        ),
+      width: 116,
+      render: (status: string, record) => (
+        <div className="flex flex-col gap-1 items-start">
+          <StatusBadge status={status} />
+          {record.billsGenerated && (
+            <span className="text-xs" style={{ color: 'var(--bd-muted)' }}>
+              Tagihan dibuat
+            </span>
+          )}
+        </div>
+      ),
       filters: [
         { text: 'Aktif', value: 'ACTIVE' },
         { text: 'Selesai', value: 'FINISHED' },
@@ -291,16 +333,18 @@ export function GamesSection({
       onFilter: (value, record) => record.status === value,
     },
     {
-      title: 'Aksi',
+      title: '',
       key: 'actions',
+      width: 120,
+      align: 'right',
       render: (_, record) => (
-        <Space size="small" wrap>
+        <Space size="small">
           <Button type="link" size="small" onClick={() => openDetail(record)}>
             Detail
           </Button>
           {record.status === 'ACTIVE' && !record.billsGenerated && (
             <Button type="link" size="small" onClick={() => openSettle(record)}>
-              {record.settlement ? 'Edit Settlement' : 'Selesaikan'}
+              {record.settlement ? 'Edit' : 'Selesaikan'}
             </Button>
           )}
         </Space>
@@ -308,43 +352,69 @@ export function GamesSection({
     },
   ];
 
+  const canCreate = activeMembers.length >= 4;
+
   return (
     <>
-      <Card
-        className="badminton-card-header-mobile"
-        title="Manajemen Permainan"
-        extra={
-          <Space>
+      <PageHeader
+        title="Permainan"
+        description={`${games.filter((g) => g.status === 'ACTIVE').length} permainan aktif · ${games.filter((g) => g.status === 'FINISHED').length} selesai.`}
+        actions={
+          <>
             {readyForBilling.length > 0 && (
-              <Button type="primary" ghost onClick={handleBatchGenerate}>
+              <Button icon={<FileTextOutlined />} onClick={handleBatchGenerate}>
                 Generate Tagihan ({readyForBilling.length})
               </Button>
             )}
             <Button
               type="primary"
+              icon={<PlusOutlined />}
               onClick={() => setCreateOpen(true)}
-              disabled={activeMembers.length < 4}
+              disabled={!canCreate}
             >
-              Buat Permainan Baru
+              Buat Permainan
             </Button>
-          </Space>
+          </>
         }
-      >
-        {activeMembers.length < 4 && (
+      />
+
+      <SectionCard>
+        {!canCreate && (
           <Text type="warning" style={{ display: 'block', marginBottom: 16 }}>
             Minimal 4 member aktif diperlukan untuk membuat permainan.
           </Text>
         )}
 
+        <div className="bd-toolbar mb-4">
+          <Select
+            allowClear
+            placeholder="Semua status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            style={{ width: 170 }}
+            options={[
+              { value: 'ACTIVE', label: 'Aktif' },
+              { value: 'FINISHED', label: 'Selesai' },
+            ]}
+          />
+          <Button onClick={fetchGames} loading={loading}>
+            Refresh
+          </Button>
+          <span className="ml-auto text-xs" style={{ color: 'var(--bd-muted)' }}>
+            Biaya hadir {formatCurrency(config.attendanceFee)} · shuttlecock{' '}
+            {formatCurrency(config.defaultShuttlecockPrice)}
+          </span>
+        </div>
+
         <ResponsiveTable
           rowKey="id"
           columns={columns}
-          dataSource={games}
+          dataSource={filteredGames}
           loading={loading}
-          pagination={{ pageSize: 10, showSizeChanger: true }}
+          pagination={{ pageSize: 10, showSizeChanger: false }}
           mobileTitleColumnKey="gameDate"
         />
-      </Card>
+      </SectionCard>
 
       <Modal
         title="Buat Permainan Baru"
@@ -364,46 +434,44 @@ export function GamesSection({
           onFinish={handleCreate}
           initialValues={{ gameDate: dayjs() }}
         >
-          <Form.Item
-            name="gameDate"
-            label="Tanggal Main"
-            rules={[{ required: true, message: 'Tanggal main wajib diisi' }]}
-          >
-            <DatePicker
-              showTime
-              style={{ width: '100%' }}
-              format="DD MMM YYYY HH:mm"
-            />
-          </Form.Item>
-          <Form.Item name="location" label="Lokasi (opsional)">
-            <Input placeholder="Contoh: Gor ABC" />
-          </Form.Item>
-
-          <Title level={5}>Pemain (4 orang — double)</Title>
-          {(['player1', 'player2', 'player3', 'player4'] as const).map((field, i) => (
+          <div className="bd-form-grid">
             <Form.Item
-              key={field}
-              name={field}
-              label={`Pemain ${i + 1}`}
-              rules={[{ required: true, message: 'Pemain wajib dipilih' }]}
+              name="gameDate"
+              label="Tanggal Main"
+              rules={[{ required: true, message: 'Tanggal main wajib diisi' }]}
             >
-              <Select
-                placeholder="Pilih member"
-                options={memberOptions}
-                showSearch
-                optionFilterProp="label"
-              />
+              <DatePicker suffixIcon={<CalendarOutlined />} style={{ width: '100%' }} format="DD MMM YYYY HH:mm" showTime />
             </Form.Item>
-          ))}
+            <Form.Item name="location" label="Lokasi (opsional)">
+              <Input placeholder="Contoh: Gor ABC" />
+            </Form.Item>
+          </div>
 
-          <Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit" loading={submitting}>
-                Simpan Permainan
-              </Button>
-              <Button onClick={() => setCreateOpen(false)}>Batal</Button>
-            </Space>
-          </Form.Item>
+          <div className="bd-section-title mt-2 mb-3">Pemain (4 orang · double)</div>
+          <div className="bd-form-grid">
+            {(['player1', 'player2', 'player3', 'player4'] as const).map((field, i) => (
+              <Form.Item
+                key={field}
+                name={field}
+                label={`Pemain ${i + 1}`}
+                rules={[{ required: true, message: 'Pemain wajib dipilih' }]}
+              >
+                <Select
+                  placeholder="Pilih member"
+                  options={memberOptions}
+                  showSearch
+                  optionFilterProp="label"
+                />
+              </Form.Item>
+            ))}
+          </div>
+
+          <div className="flex gap-2 justify-end mt-5">
+            <Button onClick={() => setCreateOpen(false)}>Batal</Button>
+            <Button type="primary" htmlType="submit" loading={submitting}>
+              Simpan Permainan
+            </Button>
+          </div>
         </Form>
       </Modal>
 
@@ -421,19 +489,23 @@ export function GamesSection({
         style={isMobile ? { top: 16, paddingBottom: 0 } : undefined}
       >
         {selectedGame && (
-          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <Descriptions bordered size="small" column={1}>
-              <Descriptions.Item label="Tanggal">
-                {formatDateTime(selectedGame.gameDate)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Pemain">
-                {selectedGame.players.map((p) => p.memberName).join(', ')}
-              </Descriptions.Item>
-            </Descriptions>
+          <div className="flex flex-col gap-4">
+            <Facts
+              items={[
+                { label: 'Tanggal', value: formatDateTime(selectedGame.gameDate) },
+                {
+                  label: 'Pemain',
+                  value: selectedGame.players.map((p) => p.memberName).join(', '),
+                },
+              ]}
+            />
 
             <div>
-              <Text strong>Jumlah Shuttlecock Terpakai</Text>
+              <label className="bd-section-title" htmlFor="shuttlecock-used">
+                Jumlah Shuttlecock Terpakai
+              </label>
               <InputNumber
+                id="shuttlecock-used"
                 min={1}
                 step={1}
                 value={shuttlecockUsed}
@@ -447,61 +519,81 @@ export function GamesSection({
             </div>
 
             {preview && (
-              <Card type="inner" title="Preview Perhitungan">
-                <Space direction="vertical" size="small">
-                  <Text>
-                    {preview.shuttlecockUsed} × {formatCurrency(preview.shuttlecockPrice)} ={' '}
-                    {formatCurrency(preview.totalShuttlecockCost)}
-                  </Text>
-                  <Text>
-                    Biaya shuttlecock/orang: {formatCurrency(preview.shuttlecockPerPerson)}
-                  </Text>
-                  <Text type="secondary">
-                    Biaya hadir ({formatCurrency(preview.attendanceFee)}) hanya sekali per hari
-                  </Text>
-                  <div className="badminton-table-scroll">
-                    <Table
-                      size="small"
-                      pagination={false}
-                      rowKey="memberId"
-                      dataSource={preview.players}
-                      scroll={{ x: 'max-content' }}
-                      columns={[
-                        { title: 'Member', dataIndex: 'memberName' },
-                        {
-                          title: 'Hadir',
-                          dataIndex: 'attendanceFeeAmount',
-                          render: (v: number) =>
-                            v > 0 ? formatCurrency(v) : <Text type="secondary">—</Text>,
-                        },
-                        {
-                          title: 'Shuttlecock',
-                          dataIndex: 'shuttlecockFeeAmount',
-                          render: formatCurrency,
-                        },
-                        {
-                          title: 'Tagihan',
-                          dataIndex: 'billAmount',
-                          render: formatCurrency,
-                        },
-                      ]}
-                    />
-                  </div>
-                </Space>
-              </Card>
+              <div className="bd-total-block">
+                <div className="bd-total-row">
+                  <span>
+                    {preview.shuttlecockUsed} × {formatCurrency(preview.shuttlecockPrice)}
+                  </span>
+                  <span className="bd-money">{formatCurrency(preview.totalShuttlecockCost)}</span>
+                </div>
+                <div className="bd-total-row">
+                  <span>Shuttlecock per orang</span>
+                  <span className="bd-money">{formatCurrency(preview.shuttlecockPerPerson)}</span>
+                </div>
+                <div className="bd-total-row">
+                  <span>Biaya hadir (sekali per hari)</span>
+                  <span className="bd-money">{formatCurrency(preview.attendanceFee)}</span>
+                </div>
+                <div className="bd-total-row" data-emphasis="true">
+                  <span>Tagihan per member</span>
+                  <span className="bd-money">{formatCurrency(preview.billAmountPerMember)}</span>
+                </div>
+              </div>
             )}
 
-            <Space>
+            {preview && (
+              <div className="badminton-table-scroll">
+                <Table
+                  size="small"
+                  pagination={false}
+                  rowKey="memberId"
+                  dataSource={preview.players}
+                  scroll={{ x: 'max-content' }}
+                  columns={[
+                    { title: 'Member', dataIndex: 'memberName' },
+                    {
+                      title: 'Hadir',
+                      dataIndex: 'attendanceFeeAmount',
+                      align: 'right',
+                      render: (v: number) =>
+                        v > 0 ? (
+                          <span className="bd-money">{formatCurrency(v)}</span>
+                        ) : (
+                          <Text type="secondary">—</Text>
+                        ),
+                    },
+                    {
+                      title: 'Shuttlecock',
+                      dataIndex: 'shuttlecockFeeAmount',
+                      align: 'right',
+                      render: (v: number) => <span className="bd-money">{formatCurrency(v)}</span>,
+                    },
+                    {
+                      title: 'Tagihan',
+                      dataIndex: 'billAmount',
+                      align: 'right',
+                      render: (v: number) => (
+                        <span className="bd-money" style={{ fontWeight: 600 }}>
+                          {formatCurrency(v)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
+            )}
+
+            <div className="flex gap-2 justify-end">
+              <Button onClick={() => setSettleOpen(false)}>Tutup</Button>
               <Button type="primary" onClick={handleSettle} loading={submitting}>
                 Simpan Settlement
               </Button>
-              <Button onClick={() => setSettleOpen(false)}>Tutup</Button>
-            </Space>
+            </div>
             <Text type="secondary" style={{ fontSize: 12 }}>
               Setelah semua permainan diselesaikan, gunakan tombol &quot;Generate Tagihan&quot; di
               halaman permainan untuk membuat tagihan sekaligus.
             </Text>
-          </Space>
+          </div>
         )}
       </Modal>
 
@@ -512,57 +604,82 @@ export function GamesSection({
           setDetailOpen(false);
           setSelectedGame(null);
         }}
-        width={drawerWidth}
+        size={drawerWidth}
       >
         {selectedGame && (
-          <Descriptions bordered column={1}>
-            <Descriptions.Item label="Tanggal Main">
-              {formatDateTime(selectedGame.gameDate)}
-            </Descriptions.Item>
-            <Descriptions.Item label="Lokasi">
-              {selectedGame.location || '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Status">
-              {selectedGame.status === 'FINISHED' ? (
-                <Tag color="green">Selesai</Tag>
-              ) : (
-                <Tag color="blue">Aktif</Tag>
-              )}
-            </Descriptions.Item>
-            <Descriptions.Item label="Pemain">
-              <Space direction="vertical" size={0}>
+          <div className="flex flex-col gap-6">
+            <div className="flex items-center gap-3">
+              <span className="bd-avatar" style={{ width: 42, height: 42 }}>
+                <TrophyOutlined />
+              </span>
+              <div className="min-w-0">
+                <div className="bd-section-title">{formatDateTime(selectedGame.gameDate)}</div>
+                <div className="bd-section-sub">{selectedGame.location || 'Tanpa lokasi'}</div>
+              </div>
+              <div className="ml-auto flex flex-col items-end gap-1">
+                <StatusBadge status={selectedGame.status} />
+                <Badge tone={selectedGame.billsGenerated ? 'success' : 'neutral'}>
+                  {selectedGame.billsGenerated ? 'Tagihan dibuat' : 'Belum ditagih'}
+                </Badge>
+              </div>
+            </div>
+
+            <div>
+              <div className="bd-section-title mb-2">Peserta</div>
+              <div className="flex flex-col gap-2">
                 {selectedGame.players.map((p) => (
-                  <Text key={p.id}>{p.memberName}</Text>
+                  <div className="flex items-center gap-2" key={p.id}>
+                    <Avatar text={initials(p.memberName)} />
+                    <span className="text-sm">{p.memberName}</span>
+                  </div>
                 ))}
-              </Space>
-            </Descriptions.Item>
-            {selectedGame.settlement && (
-              <>
-                <Descriptions.Item label="Shuttlecock Terpakai">
-                  {selectedGame.settlement.shuttlecockUsed}
-                </Descriptions.Item>
-                <Descriptions.Item label="Harga Shuttlecock">
-                  {formatCurrency(selectedGame.settlement.shuttlecockPrice)}
-                </Descriptions.Item>
-                <Descriptions.Item label="Biaya Shuttlecock/Orang">
-                  {formatCurrency(selectedGame.settlement.shuttlecockPerPerson)}
-                </Descriptions.Item>
-                <Descriptions.Item label="Biaya Hadir">
-                  {formatCurrency(selectedGame.settlement.attendanceFee)}
-                </Descriptions.Item>
-                <Descriptions.Item label="Total Tagihan/Member">
-                  {formatCurrency(selectedGame.settlement.totalBillAmount)}
-                </Descriptions.Item>
-              </>
-            )}
-            <Descriptions.Item label="Tagihan Digenerate">
-              {selectedGame.billsGenerated ? (
-                <Tag color="green">Ya</Tag>
+                {selectedGame.players.length === 0 && (
+                  <EmptyState icon={<TrophyOutlined />}>Belum ada peserta.</EmptyState>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="bd-section-title mb-2">Kehadiran &amp; Settlement</div>
+              {selectedGame.settlement ? (
+                <Facts
+                  items={[
+                    {
+                      label: 'Shuttlecock terpakai',
+                      value: `${selectedGame.settlement.shuttlecockUsed} pcs`,
+                    },
+                    {
+                      label: 'Harga shuttlecock',
+                      value: formatCurrency(selectedGame.settlement.shuttlecockPrice),
+                    },
+                    {
+                      label: 'Shuttlecock / orang',
+                      value: formatCurrency(selectedGame.settlement.shuttlecockPerPerson),
+                    },
+                    {
+                      label: 'Biaya hadir',
+                      value: formatCurrency(selectedGame.settlement.attendanceFee),
+                    },
+                  ]}
+                />
               ) : (
-                <Tag>Belum</Tag>
+                <EmptyState icon={<TrophyOutlined />}>
+                  Permainan belum diselesaikan.
+                </EmptyState>
               )}
-            </Descriptions.Item>
-          </Descriptions>
+            </div>
+
+            {selectedGame.settlement && (
+              <div className="bd-total-block">
+                <div className="bd-total-row" data-emphasis="true">
+                  <span>Total tagihan / member</span>
+                  <span className="bd-money">
+                    {formatCurrency(selectedGame.settlement.totalBillAmount)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </Drawer>
     </>
