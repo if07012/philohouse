@@ -1,9 +1,24 @@
 /* Mushaf-style Arabic (common in Indonesian printed / digital mushaf layouts) */
 @import url("https://fonts.googleapis.com/css2?family=Lateef:wght@400;500;600;700&family=Scheherazade+New:wght@400;500;600;700&display=swap");
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/* Tailwind v4 tokens — replaces the old v3 tailwind.config.js palette so
+   existing `text-dark-blue` / `bg-primary-pink` classes keep compiling. */
+@theme {
+  --color-primary-pink: #ef476f;
+  --color-dark-blue: #26547c;
+  --color-accent-yellow: #ffd166;
+  --color-calm-teal: #5b9ea0;
+  --color-muted-navy: #334e58;
+  --color-soft-sand: #f6e7d7;
+  --color-calm-cream: #f7faf8;
+  --color-rustic-cream: #f5efe5;
+  --color-rustic-brown: #8b6246;
+  --color-rustic-chocolate: #4b3528;
+  --color-rustic-beige: #d8c3a5;
+  --color-rustic-sage: #a7a18a;
+}
 
 /* Quran.com Hafs v2 (subset WOFF2 — optional glyph supplement) */
 @font-face {
@@ -87,6 +102,54 @@ body {
 
 .animate-float {
   animation: float 4s ease-in-out infinite;
+}
+
+/* ── Rustic cookies design tokens (PRD §2) ──
+   Defined on body: next/font sets --font-playfair/--font-cormorant there,
+   not on :root, so :root's var() would resolve empty. */
+body {
+  --rustic-cream: #f5efe5;
+  --rustic-brown: #8b6246;
+  --rustic-chocolate: #4b3528;
+  --rustic-beige: #d8c3a5;
+  --rustic-sage: #a7a18a;
+  --font-display: var(--font-playfair), Georgia, serif;
+  --font-accent: var(--font-cormorant), Georgia, serif;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-accent {
+  font-family: var(--font-accent);
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation: marquee 32s linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .animate-marquee,
+  .animate-float {
+    animation: none;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 /* Utility for subtle card look */

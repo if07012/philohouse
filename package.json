@@ -16,6 +16,7 @@
     "antd": "^6.3.7",
     "axios": "^1.13.5",
     "bcryptjs": "^3.0.3",
+    "framer-motion": "^12.43.0",
     "google-auth-library": "^10.5.0",
     "google-spreadsheet": "^5.0.2",
     "next": "16.1.6",

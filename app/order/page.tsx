@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, Suspense } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import OrderInfo from "./components/OrderInfo";
 import CustomerForm, { validateIndonesianPhone } from "./components/CustomerForm";
@@ -21,6 +22,7 @@ import {
 } from "./data/cookies";
 import SpinWheel from "./components/SpinWheel";
 import { GoogleReCaptchaProvider } from "react-google-recaptcha-v3";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 function formatDate(date: Date): string {
   const d = date.getDate().toString().padStart(2, "0");
@@ -99,7 +101,16 @@ function OrderFormContent() {
   const [fullscreenImage, setFullscreenImage] = useState<{ src: string; alt: string } | null>(null);
   const [giftsWon, setGiftsWon] = useState<string[]>([]);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [toast, setToast] = useState<{ id: number; name: string } | null>(null);
+  const reduce = useReducedMotion();
   const router = useRouter();
+
+  // Auto-dismiss the "added" toast.
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 1800);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   // Update sales if query parameter changes
   useEffect(() => {
@@ -125,6 +136,7 @@ function OrderFormContent() {
       const newItem = createOrderItem(product, size, quantity);
       const newItems = [...orderState.items, newItem];
       updateTotal(newItems);
+      setToast({ id: Date.now(), name: product.name });
     },
     [orderState.items, updateTotal]
   );
@@ -352,13 +364,19 @@ function OrderFormContent() {
         appendTo: "head",
       }}
     >
-      <div className="min-h-screen bg-gray-100 pb-24 sm:pb-8">
-        <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
-          <header className="mb-6 sm:mb-8">
-            <h1 className="text-2xl font-bold text-dark-blue sm:text-3xl">
+      <div className="min-h-screen bg-[#F5EFE5] pb-28 text-[#4B3528] sm:pb-24">
+        <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
+          <header className="mb-8 border-b border-[#4B3528]/10 pb-6 sm:mb-10">
+            <Link
+              href="/"
+              className="text-[11px] uppercase tracking-[0.22em] text-[#A7A18A] transition-colors hover:text-[#8B6246]"
+            >
+              ← Philihouse
+            </Link>
+            <h1 className="font-display mt-3 text-3xl leading-tight sm:text-4xl">
               Cookie Order Form
             </h1>
-            <p className="mt-1 text-sm text-gray-600 sm:text-base">
+            <p className="font-accent mt-1 text-lg italic text-[#8B6246] sm:text-xl">
               Fill in your details and select your favorite cookies
             </p>
           </header>
@@ -384,14 +402,14 @@ function OrderFormContent() {
             </section>
 
             {/* Step 2: Add cookies - scrollable on mobile */}
-            <section className="rounded-xl bg-white p-4 shadow-md sm:p-5">
-              <h2 className="mb-2 text-base font-semibold text-dark-blue sm:text-lg">
+            <section className="rounded-[1.75rem] border border-[#4B3528]/10 bg-white p-5 sm:p-6">
+              <h2 className="font-display mb-2 text-xl">
                 Tambah Kue
               </h2>
-              <p className="mb-4 text-xs text-gray-600 sm:text-sm">
-                Tap &quot;Tambahkan ke Pesanan&quot; untuk menambahkan kue ke pesanan Anda. <b>Anda dapat menambahkan kue yang sama lebih dari satu kali dengan ukuran yang berbeda.</b>
+              <p className="mb-4 text-xs leading-relaxed text-[#4B3528]/60 sm:text-sm">
+                Tap &quot;Tambahkan ke Pesanan&quot; untuk menambahkan kue ke pesanan Anda. <b className="font-medium text-[#4B3528]/80">Anda dapat menambahkan kue yang sama lebih dari satu kali dengan ukuran yang berbeda.</b>
               </p>
-              <div className="mb-4">
+              <div className="mb-5">
                 <label htmlFor="cookie-search" className="sr-only">
                   Cari kue
                 </label>
@@ -402,7 +420,7 @@ function OrderFormContent() {
                   onChange={(e) => setCookieSearch(e.target.value)}
                   placeholder="Cari kue..."
                   autoComplete="off"
-                  className="w-full min-h-[44px] rounded-lg border border-gray-300 px-4 py-2.5 text-base placeholder-gray-400 focus:border-primary-pink focus:outline-none focus:ring-2 focus:ring-primary-pink/30 sm:text-sm"
+                  className="w-full min-h-[44px] rounded-full border border-[#4B3528]/15 bg-[#FDFBF7] px-5 py-2.5 text-base text-[#4B3528] placeholder-[#4B3528]/35 focus:border-[#8B6246] focus:outline-none focus:ring-2 focus:ring-[#8B6246]/20 sm:text-sm"
                 />
               </div>
               {(() => {
@@ -419,9 +437,9 @@ function OrderFormContent() {
                     {filteredProducts.map((product) => (
                       <div
                         key={product.id}
-                        className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-all hover:shadow-md active:scale-[0.99]"
+                        className="group flex flex-col overflow-hidden rounded-[1.25rem] border border-[#4B3528]/10 bg-[#FDFBF7] transition-colors hover:border-[#8B6246]/40"
                       >
-                        <div className="relative aspect-square w-full bg-gray-100 group cursor-pointer">
+                        <div className="relative aspect-square w-full bg-[#F5EFE5] cursor-pointer">
                           <Image
                             src={product.image}
                             alt={product.name}
@@ -452,17 +470,17 @@ function OrderFormContent() {
                             </svg>
                           </button>
                         </div>
-                        <div className="flex flex-1 flex-col p-2.5 sm:p-3">
-                          <h3 className="line-clamp-2 text-sm font-medium text-dark-blue sm:text-base">
+                        <div className="flex flex-1 flex-col p-3 sm:p-4">
+                          <h3 className="font-display line-clamp-2 text-lg leading-snug text-[#4B3528]">
                             {product.name}
                           </h3>
-                          <p className="mt-1 text-xs text-gray-500 sm:text-sm">
+                          <p className="mt-1 text-xs text-[#8B6246] sm:text-sm">
                             Dari Rp {product.basePrice.toLocaleString("id-ID")}
                           </p>
                           <button
                             type="button"
                             onClick={() => addItem(product)}
-                            className="mt-2 min-h-[44px] w-full rounded-lg bg-primary-pink px-3 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-pink/90 active:scale-[0.98] sm:mt-3"
+                            className="mt-3 min-h-[44px] w-full rounded-full bg-[#8B6246] px-3 py-2.5 text-xs font-medium uppercase tracking-[0.14em] text-[#F5EFE5] transition-colors hover:bg-[#4B3528] active:scale-[0.98]"
                           >
                             Tambahkan ke Pesanan
                           </button>
@@ -480,8 +498,8 @@ function OrderFormContent() {
 
             {/* Step 3: Your order */}
             {orderState.items.length > 0 ? (
-              <section className="rounded-xl bg-white p-4 shadow-md sm:p-5">
-                <h2 className="mb-4 text-base font-semibold text-dark-blue sm:text-lg">
+              <section className="rounded-[1.75rem] border border-[#4B3528]/10 bg-white p-5 sm:p-6">
+                <h2 className="font-display mb-4 text-xl">
                   Your Order ({orderState.items.length} item
                   {orderState.items.length !== 1 ? "s" : ""})
                 </h2>
@@ -504,68 +522,92 @@ function OrderFormContent() {
                 </div>
               </section>
             ) : (
-              <div className="rounded-xl border-2 border-dashed border-gray-300 bg-white p-8 text-center">
-                <p className="text-sm text-gray-500 sm:text-base">
+              <div className="rounded-[1.75rem] border border-dashed border-[#4B3528]/20 bg-white/60 p-8 text-center">
+                <p className="text-sm text-[#4B3528]/60 sm:text-base">
                   Tidak ada kue yang ditambahkan. Tap &quot;Tambahkan ke Pesanan&quot; di atas untuk memulai.
 
                 </p>
               </div>
             )}
 
-            {/* Summary + Submit - sticky on mobile */}
-            <section className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <OrderSummary
-                total={orderState.total}
-                itemCount={orderState.items.length}
-              />
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="min-h-[48px] w-full rounded-xl bg-primary-pink px-8 py-4 text-base font-semibold text-white shadow-md transition-all hover:bg-primary-pink/90 hover:shadow-lg active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70 sm:text-lg lg:w-auto lg:min-w-[200px]"
-              >
-                {isSubmitting ? "Saving..." : "Simpan"}
-              </button>
+            {/* Checkout bar — always visible */}
+            <section className="fixed inset-x-0 bottom-0 z-40 border-t border-[#4B3528]/10 bg-[#F5EFE5]/95 backdrop-blur-md">
+              <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+                <OrderSummary
+                  compact
+                  total={orderState.total}
+                  itemCount={orderState.items.length}
+                />
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="min-h-[48px] shrink-0 rounded-full bg-[#4B3528] px-6 py-3 text-xs font-medium uppercase tracking-[0.18em] text-[#F5EFE5] transition-colors hover:bg-[#8B6246] disabled:cursor-not-allowed disabled:opacity-60 sm:px-10 sm:text-sm"
+                >
+                  {isSubmitting ? "Saving..." : "Simpan"}
+                </button>
+              </div>
             </section>
           </form>
         </div>
+
+        {/* Added-to-order toast */}
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              key={toast.id}
+              initial={reduce ? { opacity: 0 } : { y: 20, opacity: 0, scale: 0.95 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={reduce ? { opacity: 0 } : { y: 10, opacity: 0, scale: 0.95 }}
+              transition={{ type: "spring", stiffness: 500, damping: 32 }}
+              className="fixed inset-x-4 bottom-24 z-50 mx-auto flex max-w-sm items-center gap-3 rounded-full bg-[#4B3528] px-5 py-3 text-sm text-[#F5EFE5] shadow-lg sm:bottom-28"
+              role="status"
+              aria-live="polite"
+            >
+              <svg className="h-5 w-5 shrink-0 text-[#D8C3A5]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+              </svg>
+              <span className="truncate">{toast.name} ditambahkan</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Confirmation modal with order preview */}
         {showConfirmModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
             <div
-              className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl"
+              className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[1.75rem] bg-white shadow-xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-4 py-3 sm:px-6">
-                <h3 className="text-lg font-bold text-dark-blue">Konfirmasi Pesanan</h3>
-                <p className="text-sm text-gray-500 mt-0.5">Periksa detail pesanan sebelum menyimpan</p>
+              <div className="sticky top-0 z-10 bg-white border-b border-[#4B3528]/10 px-4 py-3 sm:px-6">
+                <h3 className="font-display text-xl text-[#4B3528]">Konfirmasi Pesanan</h3>
+                <p className="mt-0.5 text-xs text-[#4B3528]/55">Periksa detail pesanan sebelum menyimpan</p>
               </div>
               <div className="p-4 sm:p-6 space-y-4">
                 <section>
-                  <h4 className="text-sm font-semibold text-dark-blue mb-2">Informasi Pesanan</h4>
-                  <div className="rounded-lg bg-gray-50 p-3 text-sm space-y-1">
-                    <p><span className="text-gray-500">ID:</span> {orderState.orderId}</p>
-                    <p><span className="text-gray-500">Tanggal:</span> {orderState.orderDate}</p>
-                    <p><span className="text-gray-500">Tipe:</span> {orderState.orderType === "single" ? "Single (Satuan)" : "Hampers"}</p>
+                  <h4 className="mb-2 text-[11px] uppercase tracking-[0.18em] text-[#A7A18A]">Informasi Pesanan</h4>
+                  <div className="rounded-xl bg-[#F5EFE5] p-3 text-sm space-y-1">
+                    <p><span className="text-[#4B3528]/55">ID:</span> {orderState.orderId}</p>
+                    <p><span className="text-[#4B3528]/55">Tanggal:</span> {orderState.orderDate}</p>
+                    <p><span className="text-[#4B3528]/55">Tipe:</span> {orderState.orderType === "single" ? "Single (Satuan)" : "Hampers"}</p>
                   </div>
                 </section>
                 <section>
-                  <h4 className="text-sm font-semibold text-dark-blue mb-2">Pelanggan</h4>
-                  <div className="rounded-lg bg-gray-50 p-3 text-sm space-y-1">
-                    <p><span className="text-gray-500">Nama:</span> {orderState.customer.name}</p>
-                    <p><span className="text-gray-500">WhatsApp:</span> {orderState.customer.whatsapp}</p>
-                    <p><span className="text-gray-500">Alamat:</span> {orderState.customer.address}</p>
+                  <h4 className="mb-2 text-[11px] uppercase tracking-[0.18em] text-[#A7A18A]">Pelanggan</h4>
+                  <div className="rounded-xl bg-[#F5EFE5] p-3 text-sm space-y-1">
+                    <p><span className="text-[#4B3528]/55">Nama:</span> {orderState.customer.name}</p>
+                    <p><span className="text-[#4B3528]/55">WhatsApp:</span> {orderState.customer.whatsapp}</p>
+                    <p><span className="text-[#4B3528]/55">Alamat:</span> {orderState.customer.address}</p>
                     {orderState.customer.sales?.trim() && (
-                      <p><span className="text-gray-500">Sales:</span> {orderState.customer.sales}</p>
+                      <p><span className="text-[#4B3528]/55">Sales:</span> {orderState.customer.sales}</p>
                     )}
                     {orderState.customer.note?.trim() && (
-                      <p><span className="text-gray-500">Catatan:</span> {orderState.customer.note}</p>
+                      <p><span className="text-[#4B3528]/55">Catatan:</span> {orderState.customer.note}</p>
                     )}
                   </div>
                 </section>
                 <section>
-                  <h4 className="text-sm font-semibold text-dark-blue mb-2">Detail Kue ({orderState.items.length} item)</h4>
-                  <div className="rounded-lg bg-gray-50 p-3 space-y-2 max-h-48 overflow-y-auto">
+                  <h4 className="mb-2 text-[11px] uppercase tracking-[0.18em] text-[#A7A18A]">Detail Kue ({orderState.items.length} item)</h4>
+                  <div className="rounded-xl bg-[#F5EFE5] p-3 space-y-2 max-h-48 overflow-y-auto">
                     {orderState.items.map((item) => (
                       <div key={item.id} className="flex justify-between items-center text-sm">
                         <span>{item.name} {item.size} x{item.quantity}</span>
@@ -574,32 +616,32 @@ function OrderFormContent() {
                     ))}
                   </div>
                 </section>
-                <section className="rounded-xl bg-dark-blue p-4 text-white">
+                <section className="rounded-[1.25rem] bg-[#4B3528] p-4 text-[#F5EFE5]">
                   <div className="flex justify-between items-center">
                     <span className="font-semibold">Total</span>
-                    <span className="text-lg font-bold text-accent-yellow tabular-nums">
+                    <span className="font-display text-xl font-bold text-[#D8C3A5] tabular-nums">
                       Rp {orderState.total.toLocaleString("id-ID")}
                     </span>
                   </div>
                   {getSpinChances(orderState.total) >= 1 && (
-                    <p className="text-xs text-white/80 mt-2">
+                    <p className="mt-2 text-xs text-[#F5EFE5]/65">
                       Anda mendapat {getSpinChances(orderState.total)} spin hadiah setelah pesanan tersimpan
                     </p>
                   )}
                 </section>
               </div>
-              <div className="sticky bottom-0 border-t border-gray-200 bg-white p-4 sm:p-6 flex gap-3">
+              <div className="sticky bottom-0 border-t border-[#4B3528]/10 bg-white p-4 sm:p-6 flex gap-3">
                 <button
                   type="button"
                   onClick={() => setShowConfirmModal(false)}
-                  className="flex-1 min-h-[48px] rounded-xl border border-gray-300 px-4 py-3 font-semibold text-gray-700 hover:bg-gray-50"
+                  className="flex-1 min-h-[48px] rounded-full border border-[#4B3528]/20 px-4 py-3 font-medium text-[#4B3528]/70 hover:bg-[#F5EFE5]"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
                   onClick={doSave}
-                  className="flex-1 min-h-[48px] rounded-xl bg-primary-pink px-4 py-3 font-semibold text-white hover:bg-primary-pink/90"
+                  className="flex-1 min-h-[48px] rounded-full bg-[#8B6246] px-4 py-3 font-medium text-[#F5EFE5] hover:bg-[#4B3528]"
                 >
                   Konfirmasi Pesanan
                 </button>
@@ -752,10 +794,10 @@ function OrderFormContent() {
 export default function OrderFormPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+      <div className="min-h-screen bg-[#F5EFE5] flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-pink mx-auto"></div>
-          <p className="mt-4 text-gray-600">Memuat...</p>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#8B6246] mx-auto"></div>
+          <p className="mt-4 text-[#4B3528]/60">Memuat...</p>
         </div>
       </div>
     }>

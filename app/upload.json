@@ -1,0 +1,32 @@
+[
+    {
+        "orderIndex": 1,
+        "type": "mixed",
+        "question": "Test",
+        "imageUrl": "https://i.ibb.co.com/svbTbRbm/Screenshot-7.png",
+        "score": 100,
+        "answers": [
+            {
+                "letter": "A",
+                "type": "text",
+                "text": "",
+                "imageUrl": "",
+                "isCorrect": "true"
+            },
+            {
+                "letter": "B",
+                "type": "image",
+                "text": "",
+                "imageUrl": "https://i.ibb.co.com/svbTbRbm/Screenshot-7.png",
+                "isCorrect": "false"
+            },
+            {
+                "letter": "C",
+                "type": "mixed",
+                "text": "gdfgfdg",
+                "imageUrl": "https://i.ibb.co.com/svbTbRbm/Screenshot-7.png",
+                "isCorrect": "false"
+            }
+        ]
+    }
+]
