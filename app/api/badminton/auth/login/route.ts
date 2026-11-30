@@ -32,12 +32,25 @@ export async function POST(request: Request) {
   const res = NextResponse.json({ success: true });
   res.cookies.set(BADMINTON_ADMIN_COOKIE, createBadmintonSessionToken(), {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    // `NODE_ENV=production` on plain http (npm start on localhost) would drop the
+    // cookie as Secure, and every later API call would 401. Trust the real protocol.
+    secure: isHttps(request),
     sameSite: 'lax',
     path: '/',
     maxAge: SESSION_MAX_AGE_SEC,
   });
   return res;
+}
+
+/** Public scheme, honoring the proxy header when running behind one. */
+function isHttps(request: Request): boolean {
+  const proto = request.headers.get('x-forwarded-proto');
+  if (proto) return proto.split(',')[0].trim() === 'https';
+  try {
+    return new URL(request.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 export async function DELETE() {
