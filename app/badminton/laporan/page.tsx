@@ -3,7 +3,7 @@ import { FinanceReportSection } from '@/app/badminton/components/FinanceReportSe
 import { AdminLogin } from '@/app/badminton/components/AdminLogin';
 import { PageHeader } from '@/app/badminton/components/ui';
 import { isBadmintonAdmin } from '@/app/badminton/lib/adminSession';
-import { badmintonApiFetch } from '@/app/badminton/lib/apiFetch';
+import { getFinanceReport } from '@/app/badminton/lib/financeHelpers';
 import type { FinanceReport } from '@/app/badminton/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -42,17 +42,14 @@ export default async function BadmintonLaporanPage() {
   );
 }
 
+// Called directly instead of over HTTP: a server component fetching its own
+// /api needs an absolute base URL, which is what broke this page in production.
 async function fetchFinanceReport(): Promise<{
   report?: FinanceReport;
   error?: string;
 }> {
   try {
-    const response = await badmintonApiFetch('/api/badminton/finance');
-    const data = await response.json();
-    if (data.success) {
-      return { report: data.report };
-    }
-    return { error: data.error || 'Gagal memuat laporan keuangan' };
+    return { report: await getFinanceReport() };
   } catch (error) {
     console.error('Error fetching finance report:', error);
     return { error: 'Gagal memuat laporan keuangan' };

@@ -3,8 +3,16 @@ import { BadmintonNav } from '@/app/badminton/components/BadmintonNav';
 import { AdminLogin } from '@/app/badminton/components/AdminLogin';
 import { PageHeader } from '@/app/badminton/components/ui';
 import { isBadmintonAdmin } from '@/app/badminton/lib/adminSession';
-import { badmintonApiFetch } from '@/app/badminton/lib/apiFetch';
-import { getDefaultConfiguration } from '@/app/badminton/lib/sheetHelpers';
+import {
+  getConfiguration,
+  getDefaultConfiguration,
+  listMembersWithSummary,
+} from '@/app/badminton/lib/sheetHelpers';
+import { listGamesWithDetails } from '@/app/badminton/lib/gameHelpers';
+import { listBillsGroupedByMember, listBillsWithDetails } from '@/app/badminton/lib/billHelpers';
+import { getFinanceReport } from '@/app/badminton/lib/financeHelpers';
+import { getExpenseSummary, listExpenses } from '@/app/badminton/lib/expenseHelpers';
+import { getIncomeSummary, listManualIncome } from '@/app/badminton/lib/incomeHelpers';
 import type {
   GameWithDetails,
   MemberBillWithDetails,
@@ -80,18 +88,15 @@ export default async function BadmintonPage() {
     </div>
   );
 }
-
+// Server components call the libs directly. Fetching our own /api over HTTP
+// needs an absolute base URL that only exists on some hosts, and that is how
+// the page rendered empty in production.
 async function fetchMembers(): Promise<{
   members: MemberWithSummary[];
   error?: string;
 }> {
   try {
-    const response = await badmintonApiFetch('/api/badminton/members');
-    const data = await response.json();
-    if (data.success) {
-      return { members: data.members };
-    }
-    return { members: [], error: data.error || 'Gagal memuat daftar member' };
+    return { members: await listMembersWithSummary() };
   } catch (error) {
     console.error('Error fetching members:', error);
     return { members: [], error: 'Gagal memuat daftar member' };
@@ -103,21 +108,10 @@ async function fetchConfig(): Promise<{
   error?: string;
 }> {
   try {
-    const response = await badmintonApiFetch('/api/badminton/config');
-    const data = await response.json();
-    if (data.success) {
-      return { config: data.config };
-    }
-    return {
-      config: getDefaultConfiguration(),
-      error: data.error || 'Gagal memuat konfigurasi',
-    };
+    return { config: await getConfiguration() };
   } catch (error) {
     console.error('Error fetching config:', error);
-    return {
-      config: getDefaultConfiguration(),
-      error: 'Gagal memuat konfigurasi',
-    };
+    return { config: getDefaultConfiguration(), error: 'Gagal memuat konfigurasi' };
   }
 }
 
@@ -126,12 +120,7 @@ async function fetchGames(): Promise<{
   error?: string;
 }> {
   try {
-    const response = await badmintonApiFetch('/api/badminton/games');
-    const data = await response.json();
-    if (data.success) {
-      return { games: data.games };
-    }
-    return { games: [], error: data.error || 'Gagal memuat daftar permainan' };
+    return { games: await listGamesWithDetails() };
   } catch (error) {
     console.error('Error fetching games:', error);
     return { games: [], error: 'Gagal memuat daftar permainan' };
@@ -149,16 +138,11 @@ async function fetchBills(): Promise<{
   error?: string;
 }> {
   try {
-    const response = await badmintonApiFetch('/api/badminton/bills?grouped=true');
-    const data = await response.json();
-    if (data.success) {
-      return { bills: data.bills || [], grouped: data.grouped || [] };
-    }
-    return {
-      bills: [],
-      grouped: [],
-      error: data.error || 'Gagal memuat tagihan',
-    };
+    const [bills, grouped] = await Promise.all([
+      listBillsWithDetails(),
+      listBillsGroupedByMember(),
+    ]);
+    return { bills, grouped };
   } catch (error) {
     console.error('Error fetching bills:', error);
     return { bills: [], grouped: [], error: 'Gagal memuat tagihan' };
@@ -170,12 +154,7 @@ async function fetchFinanceReport(): Promise<{
   error?: string;
 }> {
   try {
-    const response = await badmintonApiFetch('/api/badminton/finance');
-    const data = await response.json();
-    if (data.success) {
-      return { report: data.report };
-    }
-    return { error: data.error || 'Gagal memuat laporan keuangan' };
+    return { report: await getFinanceReport() };
   } catch (error) {
     console.error('Error fetching finance report:', error);
     return { error: 'Gagal memuat laporan keuangan' };
@@ -188,15 +167,11 @@ async function fetchExpenses(): Promise<{
   error?: string;
 }> {
   try {
-    const response = await badmintonApiFetch('/api/badminton/expenses?summary=true');
-    const data = await response.json();
-    if (data.success) {
-      return { expenses: data.expenses || [], summary: data.summary };
-    }
-    return {
-      expenses: [],
-      error: data.error || 'Gagal memuat pengeluaran',
-    };
+    const [expenses, summary] = await Promise.all([
+      listExpenses(),
+      getExpenseSummary(),
+    ]);
+    return { expenses, summary };
   } catch (error) {
     console.error('Error fetching expenses:', error);
     return { expenses: [], error: 'Gagal memuat pengeluaran' };
@@ -209,15 +184,11 @@ async function fetchIncome(): Promise<{
   error?: string;
 }> {
   try {
-    const response = await badmintonApiFetch('/api/badminton/income?summary=true');
-    const data = await response.json();
-    if (data.success) {
-      return { income: data.income || [], summary: data.summary };
-    }
-    return {
-      income: [],
-      error: data.error || 'Gagal memuat pendapatan',
-    };
+    const [income, summary] = await Promise.all([
+      listManualIncome(),
+      getIncomeSummary(),
+    ]);
+    return { income, summary };
   } catch (error) {
     console.error('Error fetching income:', error);
     return { income: [], error: 'Gagal memuat pendapatan' };
