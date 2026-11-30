@@ -27,7 +27,20 @@ export function AdminLogin() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        router.refresh();
+        // Login can return 200 while the browser drops the cookie (e.g. a Secure
+        // cookie over plain http). Confirm the session actually stuck before refreshing.
+        const check = await fetch('/api/badminton/auth/status', { cache: 'no-store' }).then(
+          (r) => r.json()
+        );
+        if (check.authenticated) {
+          router.refresh();
+        } else {
+          setError(
+            check.cookiePresent
+              ? 'Sesi tidak valid di server ini. Pastikan BADMINTON_SESSION_SECRET sama di semua instance, lalu coba lagi.'
+              : 'Cookie sesi tidak tersimpan oleh browser. Akses lewat HTTPS dan pastikan cookie tidak diblokir.'
+          );
+        }
       } else {
         setError(data.error || 'Gagal masuk');
       }
