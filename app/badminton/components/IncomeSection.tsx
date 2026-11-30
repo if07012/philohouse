@@ -268,7 +268,13 @@ export function IncomeSection({
             >
               <Input placeholder="Contoh: Donasi dari sponsor ABC" maxLength={200} />
             </Form.Item>
-            <Button type="primary" htmlType="submit" loading={submitting} icon={<PlusOutlined />}>
+            <Button
+              className="bd-form-submit"
+              type="primary"
+              htmlType="submit"
+              loading={submitting}
+              icon={<PlusOutlined />}
+            >
               Simpan Pendapatan
             </Button>
           </Form>

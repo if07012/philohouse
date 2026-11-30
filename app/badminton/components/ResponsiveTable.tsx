@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Button, Empty, Spin, Table } from 'antd';
+import { Empty, Pagination, Spin, Table } from 'antd';
 import type { ColumnType, TableProps } from 'antd/es/table';
 import { useIsMobile } from '../lib/useIsMobile';
 
@@ -70,11 +70,14 @@ interface ResponsiveTableProps<T extends object> extends Omit<TableProps<T>, 'co
   columns: ResponsiveColumn<T>[];
   /** Column key used as card title on mobile; defaults to first non-action column */
   mobileTitleColumnKey?: string;
+  /** Full custom card per row on mobile — takes precedence over the generic label/value card. */
+  renderMobileCard?: (record: T, index: number) => React.ReactNode;
 }
 
 export function ResponsiveTable<T extends object>({
   columns,
   mobileTitleColumnKey,
+  renderMobileCard,
   dataSource,
   loading,
   pagination,
@@ -84,11 +87,11 @@ export function ResponsiveTable<T extends object>({
   ...rest
 }: ResponsiveTableProps<T>) {
   const isMobile = useIsMobile();
-  const [visibleCount, setVisibleCount] = useState(10);
+  const [page, setPage] = useState(1);
 
+  // Mobile always pages (10 per card list) — rendering hundreds of cards at once is slow.
   const pageSize = useMemo(() => {
-    if (pagination === false) return Infinity;
-    if (typeof pagination === 'object') return pagination.pageSize ?? 10;
+    if (typeof pagination === 'object' && pagination.pageSize) return pagination.pageSize;
     return 10;
   }, [pagination]);
 
@@ -111,14 +114,6 @@ export function ResponsiveTable<T extends object>({
   }
 
   const allData = dataSource ?? [];
-  const shown = Math.max(visibleCount, pageSize);
-  const pageData = allData.slice(0, shown);
-
-  const titleCol =
-    columns.find((c) => c.key === mobileTitleColumnKey) ??
-    columns.find((c) => c.key !== 'actions' && !hiddenOnMobile(c));
-  const detailCols = columns.filter((c) => c.key !== 'actions' && c !== titleCol && !hiddenOnMobile(c));
-  const actionCol = columns.find((c) => c.key === 'actions');
 
   if (loading && allData.length === 0) {
     return (
@@ -132,6 +127,17 @@ export function ResponsiveTable<T extends object>({
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />;
   }
 
+  const pageCount = Math.max(Math.ceil(allData.length / pageSize), 1);
+  const current = Math.min(page, pageCount);
+  const start = (current - 1) * pageSize;
+  const pageData = allData.slice(start, start + pageSize);
+
+  const titleCol =
+    columns.find((c) => c.key === mobileTitleColumnKey) ??
+    columns.find((c) => c.key !== 'actions' && !hiddenOnMobile(c));
+  const detailCols = columns.filter((c) => c.key !== 'actions' && c !== titleCol && !hiddenOnMobile(c));
+  const actionCol = columns.find((c) => c.key === 'actions');
+
   return (
     <div className="badminton-mobile-list">
       {loading && (
@@ -139,55 +145,68 @@ export function ResponsiveTable<T extends object>({
           <Spin size="small" />
         </div>
       )}
-      {pageData.map((record, rowIndex) => (
-        <div className="bd-card" style={{ padding: 14 }} key={getRowKeyValue(rowKey, record, rowIndex)}>
-          {titleCol && (
-            <div className="mb-2" style={{ fontWeight: 600, fontSize: 14 }}>
-              {getColumnValue(titleCol, record, rowIndex)}
+      {pageData.map((record, rowIndex) => {
+        const index = start + rowIndex;
+        const card = renderMobileCard?.(record, index);
+        if (card) {
+          return (
+            <div className="bd-card bd-mcard" key={getRowKeyValue(rowKey, record, index)}>
+              {card}
             </div>
-          )}
-          <div className="flex flex-col gap-1.5">
-            {detailCols.map((col) => (
+          );
+        }
+        return (
+          <div className="bd-card bd-mcard" key={getRowKeyValue(rowKey, record, index)}>
+            {titleCol && (
+              <div className="bd-mcard-title">{getColumnValue(titleCol, record, index)}</div>
+            )}
+            <div className="flex flex-col gap-1.5 mt-2">
+              {detailCols.map((col) => (
+                <div
+                  key={String(col.key ?? col.dataIndex)}
+                  className="flex justify-between items-start gap-3 text-sm"
+                >
+                  <span className="shrink-0 max-w-[45%]" style={{ color: 'var(--bd-muted)' }}>
+                    {getColumnTitle(col)}
+                  </span>
+                  <span className="text-right flex-1 min-w-0 break-words">
+                    {getColumnValue(col, record, index)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {actionCol?.render && (
               <div
-                key={String(col.key ?? col.dataIndex)}
-                className="flex justify-between items-start gap-3 text-sm"
+                className="mt-3 pt-2 flex justify-end"
+                style={{ borderTop: '1px solid var(--bd-n-150)' }}
               >
-                <span className="shrink-0 max-w-[45%]" style={{ color: 'var(--bd-muted)' }}>
-                  {getColumnTitle(col)}
-                </span>
-                <span className="text-right flex-1 min-w-0 break-words">
-                  {getColumnValue(col, record, rowIndex)}
-                </span>
+                {(() => {
+                  const rendered = actionCol.render(undefined, record, index);
+                  if (rendered && typeof rendered === 'object' && 'children' in rendered) {
+                    return (rendered as { children: React.ReactNode }).children;
+                  }
+                  return rendered as React.ReactNode;
+                })()}
               </div>
-            ))}
+            )}
           </div>
-          {actionCol?.render && (
-            <div
-              className="mt-3 pt-2 flex justify-end"
-              style={{ borderTop: '1px solid var(--bd-n-150)' }}
-            >
-              {(() => {
-                const rendered = actionCol.render(undefined, record, rowIndex);
-                if (rendered && typeof rendered === 'object' && 'children' in rendered) {
-                  return (rendered as { children: React.ReactNode }).children;
-                }
-                return rendered as React.ReactNode;
-              })()}
-            </div>
-          )}
-        </div>
-      ))}
-      {shown < allData.length && (
-        <Button
-          block
-          onClick={() => setVisibleCount(shown + pageSize)}
-          loading={loading}
-        >
-          Tampilkan {Math.min(pageSize, allData.length - shown)} lagi
-          <span className="ml-1 opacity-60">
-            ({shown}/{allData.length})
+        );
+      })}
+      {pageCount > 1 && (
+        <div className="bd-mpage">
+          <span className="bd-mpage-info">
+            {start + 1}–{Math.min(start + pageSize, allData.length)} dari {allData.length}
           </span>
-        </Button>
+          <Pagination
+            simple
+            size="small"
+            showSizeChanger={false}
+            current={current}
+            pageSize={pageSize}
+            total={allData.length}
+            onChange={setPage}
+          />
+        </div>
       )}
     </div>
   );

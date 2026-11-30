@@ -1,6 +1,9 @@
 import { BadmintonNav } from '@/app/badminton/components/BadmintonNav';
 import { FinanceReportSection } from '@/app/badminton/components/FinanceReportSection';
+import { AdminLogin } from '@/app/badminton/components/AdminLogin';
 import { PageHeader } from '@/app/badminton/components/ui';
+import { isBadmintonAdmin } from '@/app/badminton/lib/adminSession';
+import { badmintonApiFetch } from '@/app/badminton/lib/apiFetch';
 import type { FinanceReport } from '@/app/badminton/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +14,14 @@ export const metadata = {
 };
 
 export default async function BadmintonLaporanPage() {
+  if (!(await isBadmintonAdmin())) {
+    return (
+      <div className="badminton-root">
+        <AdminLogin />
+      </div>
+    );
+  }
+
   const result = await fetchFinanceReport();
 
   return (
@@ -36,10 +47,7 @@ async function fetchFinanceReport(): Promise<{
   error?: string;
 }> {
   try {
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}/api/badminton/finance`, {
-      cache: 'no-store',
-    });
+    const response = await badmintonApiFetch('/api/badminton/finance');
     const data = await response.json();
     if (data.success) {
       return { report: data.report };

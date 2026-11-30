@@ -7,10 +7,11 @@ import {
   MenuUnfoldOutlined,
   PayCircleOutlined,
   SettingOutlined,
-  SwapOutlined,
+  ShoppingOutlined,
   TeamOutlined,
   TrophyOutlined,
   FundOutlined,
+  WalletOutlined,
 } from '@ant-design/icons';
 import { OverviewSection } from './OverviewSection';
 import { MembersSection } from './MembersSection';
@@ -20,6 +21,7 @@ import { BillsSection } from './BillsSection';
 import { FinanceReportSection } from './FinanceReportSection';
 import { ExpensesSection } from './ExpensesSection';
 import { IncomeSection } from './IncomeSection';
+import { MobileNav } from './MobileNav';
 import type {
   GameWithDetails,
   MemberBillWithDetails,
@@ -151,7 +153,7 @@ export function BadmintonTabs({
     {
       key: 'income',
       label: 'Catat Pendapatan',
-      icon: <SwapOutlined />,
+      icon: <ShoppingOutlined />,
       node: (
         <IncomeSection
           initialIncome={manualIncome}
@@ -163,7 +165,7 @@ export function BadmintonTabs({
     {
       key: 'expenses',
       label: 'Catat Pengeluaran',
-      icon: <SwapOutlined />,
+      icon: <WalletOutlined />,
       node: (
         <ExpensesSection
           initialExpenses={expenses}
@@ -182,6 +184,17 @@ export function BadmintonTabs({
 
   return (
     <div className="bd-shell" data-collapsed={collapsed}>
+      <div className="bd-mobile-bar">
+        <MobileNav
+          items={sections.map(({ key, label, icon }) => ({ key, label, icon }))}
+          active={active}
+          onSelect={go}
+        />
+        <span className="bd-mobile-bar-title">
+          {sections.find((section) => section.key === active)?.label}
+        </span>
+      </div>
+
       <nav className="bd-rail" aria-label="Bagian badminton">
         {sections.map((section) => (
           <button

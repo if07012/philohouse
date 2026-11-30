@@ -344,6 +344,88 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
     },
   ];
 
+  const renderMobileCard = (record: MemberWithSummary) => (
+    <>
+      <div className="bd-mcard-top">
+        <Avatar text={initials(record.name)} />
+        <div className="min-w-0 flex-1">
+          <div className="bd-mcard-title">{record.name}</div>
+          <div className="bd-mcard-sub">{record.phoneNumber || 'Tanpa nomor HP'}</div>
+        </div>
+        <StatusBadge
+          status={record.isActive ? 'ACTIVE' : 'CANCELLED'}
+          label={record.isActive ? 'Aktif' : 'Nonaktif'}
+        />
+      </div>
+
+      <div className="bd-mcard-grid">
+        <div>
+          <div className="bd-mcard-label">Bergabung</div>
+          <div className="bd-mcard-value bd-money">{formatDate(record.createdDate)}</div>
+        </div>
+        <div>
+          <div className="bd-mcard-label">Kehadiran</div>
+          <div className="bd-mcard-value">{record.summary.attendanceCount} kali</div>
+        </div>
+        <div>
+          <div className="bd-mcard-label">Total Tagihan</div>
+          <div className="bd-mcard-value bd-money">{formatCurrency(record.summary.totalBills)}</div>
+        </div>
+        <div>
+          <div className="bd-mcard-label">Total Bayar</div>
+          <div className="bd-mcard-value bd-money">
+            {formatCurrency(record.summary.totalPayments)}
+          </div>
+        </div>
+      </div>
+
+      {record.summary.outstandingAmount > 0 && (
+        <div className="mt-2 flex items-center justify-between text-sm">
+          <span style={{ color: 'var(--bd-muted)' }}>Sisa tagihan</span>
+          <span className="bd-money" style={{ color: 'var(--bd-danger)', fontWeight: 600 }}>
+            {formatCurrency(record.summary.outstandingAmount)}
+          </span>
+        </div>
+      )}
+
+      <div className="bd-mcard-actions">
+        <Button type="primary" onClick={() => openDetail(record)}>
+          Detail Member
+        </Button>
+        <Button onClick={() => openEdit(record)}>Edit</Button>
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [
+              { key: 'detail', label: 'Lihat Detail', icon: <EyeOutlined /> },
+              { key: 'edit', label: 'Edit', icon: <EditOutlined /> },
+              ...(record.isActive
+                ? [
+                    { type: 'divider' as const },
+                    {
+                      key: 'deactivate',
+                      label: 'Nonaktifkan',
+                      icon: <StopOutlined />,
+                      danger: true,
+                    },
+                  ]
+                : []),
+            ],
+            onClick: ({ key }) => {
+              if (key === 'detail') openDetail(record);
+              if (key === 'edit') openEdit(record);
+              if (key === 'deactivate') handleDeactivate(record);
+            },
+          }}
+        >
+          <Button aria-label={`Aksi lainnya untuk ${record.name}`}>
+            <DownOutlined />
+          </Button>
+        </Dropdown>
+      </div>
+    </>
+  );
+
   return (
     <>
       <PageHeader
@@ -356,33 +438,33 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
         }
       />
 
-      <SectionCard>
-        <div className="bd-toolbar mb-4">
-          <Input.Search
-            className="badminton-search"
-            placeholder="Cari nama atau nomor HP..."
-            allowClear
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onSearch={() => fetchMembers()}
-            style={{ width: 260 }}
-          />
-          <Select
-            allowClear
-            placeholder="Semua status"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            style={{ width: 160 }}
-            options={[
-              { value: true, label: 'Aktif' },
-              { value: false, label: 'Nonaktif' },
-            ]}
-          />
-          <Button onClick={() => fetchMembers()} loading={loading}>
-            Refresh
-          </Button>
-        </div>
+      <div className="bd-toolbar mb-4">
+        <Input.Search
+          className="badminton-search"
+          placeholder="Cari nama atau nomor HP..."
+          allowClear
+          size="large"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onSearch={() => fetchMembers()}
+        />
+        <Select
+          allowClear
+          size="large"
+          placeholder="Semua status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: true, label: 'Aktif' },
+            { value: false, label: 'Nonaktif' },
+          ]}
+        />
+        <Button onClick={() => fetchMembers()} loading={loading}>
+          Refresh
+        </Button>
+      </div>
 
+      <SectionCard>
         <ResponsiveTable
           rowKey="id"
           columns={columns}
@@ -390,6 +472,7 @@ export function MembersSection({ initialMembers, initialError }: MembersSectionP
           loading={loading}
           pagination={{ pageSize: 10, showSizeChanger: false }}
           mobileTitleColumnKey="name"
+          renderMobileCard={renderMobileCard}
         />
       </SectionCard>
 

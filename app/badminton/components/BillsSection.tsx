@@ -437,6 +437,55 @@ export function BillsSection({
     },
   ];
 
+  const renderBillCard = (record: MemberBillWithDetails) => (
+    <>
+      <div className="bd-mcard-top">
+        <div className="min-w-0 flex-1">
+          <div className="bd-mcard-title">{formatDateTime(record.gameDate)}</div>
+          <div className="bd-mcard-sub">{record.gameLocation || 'Tanpa lokasi'}</div>
+        </div>
+        <StatusBadge status={record.paymentStatus} />
+      </div>
+
+      <div className="bd-mcard-grid">
+        <div>
+          <div className="bd-mcard-label">Total</div>
+          <div className="bd-mcard-value bd-money">{formatCurrency(record.billAmount)}</div>
+        </div>
+        <div>
+          <div className="bd-mcard-label">Dibayar</div>
+          <div
+            className="bd-mcard-value bd-money"
+            style={{ color: record.paidAmount > 0 ? 'var(--bd-success)' : undefined }}
+          >
+            {record.paidAmount > 0 ? formatCurrency(record.paidAmount) : '—'}
+          </div>
+        </div>
+        <div>
+          <div className="bd-mcard-label">Sisa</div>
+          <div
+            className="bd-mcard-value bd-money"
+            style={{ color: record.outstandingAmount > 0 ? 'var(--bd-danger)' : undefined }}
+          >
+            {formatCurrency(record.outstandingAmount)}
+          </div>
+        </div>
+        <div>
+          <div className="bd-mcard-label">Biaya hadir</div>
+          <div className="bd-mcard-value bd-money">
+            {record.attendanceFeeAmount > 0 ? formatCurrency(record.attendanceFeeAmount) : '—'}
+          </div>
+        </div>
+      </div>
+
+      <div className="bd-mcard-actions">
+        <Button type="primary" onClick={() => openBillDetail(record)}>
+          {record.paymentStatus === 'PAID' ? 'Lihat Detail' : 'Bayar Tagihan'}
+        </Button>
+      </div>
+    </>
+  );
+
   return (
     <>
       <PageHeader
@@ -583,6 +632,7 @@ export function BillsSection({
                         columns={billColumns}
                         dataSource={group.bills}
                         mobileTitleColumnKey="gameDate"
+                        renderMobileCard={renderBillCard}
                       />
                     </div>
                   </div>
@@ -597,6 +647,43 @@ export function BillsSection({
               columns={allBillColumns}
               pagination={{ pageSize: 10, showSizeChanger: false }}
               mobileTitleColumnKey="memberName"
+              renderMobileCard={(record) => (
+                <>
+                  <div className="bd-mcard-top">
+                    <div className="min-w-0 flex-1">
+                      <div className="bd-mcard-title">{record.memberName}</div>
+                      <div className="bd-mcard-sub">
+                        {formatDateTime(record.gameDate)} · {record.gameLocation || 'Tanpa lokasi'}
+                      </div>
+                    </div>
+                    <StatusBadge status={record.paymentStatus} />
+                  </div>
+                  <div className="bd-mcard-grid">
+                    <div>
+                      <div className="bd-mcard-label">Total</div>
+                      <div className="bd-mcard-value bd-money">
+                        {formatCurrency(record.billAmount)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="bd-mcard-label">Sisa</div>
+                      <div
+                        className="bd-mcard-value bd-money"
+                        style={{
+                          color: record.outstandingAmount > 0 ? 'var(--bd-danger)' : undefined,
+                        }}
+                      >
+                        {formatCurrency(record.outstandingAmount)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="bd-mcard-actions">
+                    <Button type="primary" onClick={() => openBillDetail(record)}>
+                      {record.paymentStatus === 'PAID' ? 'Lihat Detail' : 'Bayar Tagihan'}
+                    </Button>
+                  </div>
+                </>
+              )}
             />
           )}
         </SectionCard>

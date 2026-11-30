@@ -31,7 +31,7 @@ import type {
 } from '../lib/types';
 import { formatCurrency, formatDateTime, initials } from '../lib/formatUtils';
 import { ResponsiveTable } from './ResponsiveTable';
-import { useIsMobile, usePanelWidth } from '../lib/useIsMobile';
+import { usePanelWidth } from '../lib/useIsMobile';
 import {
   Avatar,
   Badge,
@@ -79,9 +79,8 @@ export function GamesSection({
   const [shuttlecockUsed, setShuttlecockUsed] = useState<number>(1);
   const [submitting, setSubmitting] = useState(false);
   const [createForm] = Form.useForm<CreateGameFormValues>();
-  const isMobile = useIsMobile();
   const drawerWidth = usePanelWidth(560);
-  const modalWidth = isMobile ? '100%' : 560;
+  const modalWidth = 'min(560px, calc(100vw - 32px))';
 
   const memberOptions = useMemo(
     () =>
@@ -352,6 +351,61 @@ export function GamesSection({
     },
   ];
 
+  const renderMobileCard = (record: GameWithDetails) => (
+    <>
+      <div className="bd-mcard-top">
+        <div className="min-w-0 flex-1">
+          <div className="bd-mcard-title">{formatDateTime(record.gameDate)}</div>
+          <div className="bd-mcard-sub">{record.location || 'Tanpa lokasi'}</div>
+        </div>
+        <StatusBadge status={record.status} />
+      </div>
+
+      <div className="mt-3 flex items-center gap-2">
+        {record.players.map((p) => (
+          <span key={p.id} className="bd-avatar" title={p.memberName}>
+            {initials(p.memberName)}
+          </span>
+        ))}
+        <span className="text-xs" style={{ color: 'var(--bd-muted)' }}>
+          {record.players.map((p) => p.memberName.split(' ')[0]).join(', ')}
+        </span>
+      </div>
+
+      <div className="bd-mcard-grid">
+        <div>
+          <div className="bd-mcard-label">Shuttlecock</div>
+          <div className="bd-mcard-value bd-money">
+            {record.settlement ? `${record.settlement.shuttlecockUsed} pcs` : '—'}
+          </div>
+        </div>
+        <div>
+          <div className="bd-mcard-label">Tagihan / member</div>
+          <div className="bd-mcard-value bd-money">
+            {record.settlement ? formatCurrency(record.settlement.totalBillAmount) : '—'}
+          </div>
+        </div>
+      </div>
+
+      {record.billsGenerated && (
+        <div className="mt-2">
+          <Badge tone="success">Tagihan dibuat</Badge>
+        </div>
+      )}
+
+      <div className="bd-mcard-actions">
+        <Button type="primary" onClick={() => openDetail(record)}>
+          Detail Permainan
+        </Button>
+        {record.status === 'ACTIVE' && !record.billsGenerated && (
+          <Button onClick={() => openSettle(record)}>
+            {record.settlement ? 'Edit Settlement' : 'Selesaikan'}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+
   const canCreate = activeMembers.length >= 4;
 
   return (
@@ -413,6 +467,7 @@ export function GamesSection({
           loading={loading}
           pagination={{ pageSize: 10, showSizeChanger: false }}
           mobileTitleColumnKey="gameDate"
+          renderMobileCard={renderMobileCard}
         />
       </SectionCard>
 
@@ -426,7 +481,7 @@ export function GamesSection({
         footer={null}
         destroyOnHidden
         width={modalWidth}
-        style={isMobile ? { top: 16, paddingBottom: 0 } : undefined}
+        styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
       >
         <Form
           form={createForm}
@@ -466,9 +521,9 @@ export function GamesSection({
             ))}
           </div>
 
-          <div className="flex gap-2 justify-end mt-5">
-            <Button onClick={() => setCreateOpen(false)}>Batal</Button>
-            <Button type="primary" htmlType="submit" loading={submitting}>
+          <div className="flex gap-2 justify-end flex-wrap mt-5">
+            <Button className="bd-form-submit" onClick={() => setCreateOpen(false)}>Batal</Button>
+            <Button className="bd-form-submit" type="primary" htmlType="submit" loading={submitting}>
               Simpan Permainan
             </Button>
           </div>
@@ -486,7 +541,7 @@ export function GamesSection({
         footer={null}
         destroyOnHidden
         width={modalWidth}
-        style={isMobile ? { top: 16, paddingBottom: 0 } : undefined}
+        styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
       >
         {selectedGame && (
           <div className="flex flex-col gap-4">
@@ -583,7 +638,7 @@ export function GamesSection({
               </div>
             )}
 
-            <div className="flex gap-2 justify-end">
+            <div className="flex gap-2 justify-end flex-wrap">
               <Button onClick={() => setSettleOpen(false)}>Tutup</Button>
               <Button type="primary" onClick={handleSettle} loading={submitting}>
                 Simpan Settlement

@@ -241,6 +241,7 @@ export function ExpensesSection({
               </Form.Item>
             </div>
             <Button
+              className="bd-form-submit"
               type="primary"
               htmlType="submit"
               loading={submitting}

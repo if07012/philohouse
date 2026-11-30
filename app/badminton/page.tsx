@@ -1,6 +1,9 @@
 import { BadmintonTabs } from '@/app/badminton/components/BadmintonTabs';
 import { BadmintonNav } from '@/app/badminton/components/BadmintonNav';
+import { AdminLogin } from '@/app/badminton/components/AdminLogin';
 import { PageHeader } from '@/app/badminton/components/ui';
+import { isBadmintonAdmin } from '@/app/badminton/lib/adminSession';
+import { badmintonApiFetch } from '@/app/badminton/lib/apiFetch';
 import { getDefaultConfiguration } from '@/app/badminton/lib/sheetHelpers';
 import type {
   GameWithDetails,
@@ -22,6 +25,15 @@ export const metadata = {
 };
 
 export default async function BadmintonPage() {
+  // Static gate: no session cookie → login screen, and no sheet data is fetched.
+  if (!(await isBadmintonAdmin())) {
+    return (
+      <div className="badminton-root">
+        <AdminLogin />
+      </div>
+    );
+  }
+
   const [membersResult, configResult, gamesResult, billsResult, financeResult, expensesResult, incomeResult] =
     await Promise.all([
     fetchMembers(),
@@ -37,10 +49,13 @@ export default async function BadmintonPage() {
     <div className="badminton-root">
       <div className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6">
         <BadmintonNav active="main" />
-        <PageHeader
-          title="Badminton Club Finance"
-          description="Kelola member, permainan, tagihan, dan kas komunitas dalam satu tempat."
-        />
+        {/* Mobile shows the section's own header + sticky nav bar instead. */}
+        <div className="hidden lg:block">
+          <PageHeader
+            title="Badminton Club Finance"
+            description="Kelola member, permainan, tagihan, dan kas komunitas dalam satu tempat."
+          />
+        </div>
 
         <BadmintonTabs
           members={membersResult.members}
@@ -71,10 +86,7 @@ async function fetchMembers(): Promise<{
   error?: string;
 }> {
   try {
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}/api/badminton/members`, {
-      cache: 'no-store',
-    });
+    const response = await badmintonApiFetch('/api/badminton/members');
     const data = await response.json();
     if (data.success) {
       return { members: data.members };
@@ -91,10 +103,7 @@ async function fetchConfig(): Promise<{
   error?: string;
 }> {
   try {
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}/api/badminton/config`, {
-      cache: 'no-store',
-    });
+    const response = await badmintonApiFetch('/api/badminton/config');
     const data = await response.json();
     if (data.success) {
       return { config: data.config };
@@ -117,10 +126,7 @@ async function fetchGames(): Promise<{
   error?: string;
 }> {
   try {
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}/api/badminton/games`, {
-      cache: 'no-store',
-    });
+    const response = await badmintonApiFetch('/api/badminton/games');
     const data = await response.json();
     if (data.success) {
       return { games: data.games };
@@ -143,10 +149,7 @@ async function fetchBills(): Promise<{
   error?: string;
 }> {
   try {
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}/api/badminton/bills?grouped=true`, {
-      cache: 'no-store',
-    });
+    const response = await badmintonApiFetch('/api/badminton/bills?grouped=true');
     const data = await response.json();
     if (data.success) {
       return { bills: data.bills || [], grouped: data.grouped || [] };
@@ -167,10 +170,7 @@ async function fetchFinanceReport(): Promise<{
   error?: string;
 }> {
   try {
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}/api/badminton/finance`, {
-      cache: 'no-store',
-    });
+    const response = await badmintonApiFetch('/api/badminton/finance');
     const data = await response.json();
     if (data.success) {
       return { report: data.report };
@@ -188,10 +188,7 @@ async function fetchExpenses(): Promise<{
   error?: string;
 }> {
   try {
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}/api/badminton/expenses?summary=true`, {
-      cache: 'no-store',
-    });
+    const response = await badmintonApiFetch('/api/badminton/expenses?summary=true');
     const data = await response.json();
     if (data.success) {
       return { expenses: data.expenses || [], summary: data.summary };
@@ -212,10 +209,7 @@ async function fetchIncome(): Promise<{
   error?: string;
 }> {
   try {
-    const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-    const response = await fetch(`${baseUrl}/api/badminton/income?summary=true`, {
-      cache: 'no-store',
-    });
+    const response = await badmintonApiFetch('/api/badminton/income?summary=true');
     const data = await response.json();
     if (data.success) {
       return { income: data.income || [], summary: data.summary };

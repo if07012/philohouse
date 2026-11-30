@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { LogoutButton } from './LogoutButton';
 
 interface BadmintonNavProps {
   active: 'main' | 'laporan';
@@ -27,6 +28,7 @@ export function BadmintonNav({ active }: BadmintonNavProps) {
       </nav>
 
       <span className="bd-chip">Admin</span>
+      <LogoutButton />
     </header>
   );
 }

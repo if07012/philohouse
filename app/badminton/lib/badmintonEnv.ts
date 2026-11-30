@@ -14,3 +14,20 @@ export function getBadmintonSpreadsheetId(): string {
   }
   return id;
 }
+
+/** Admin login for the badminton pages. Override both via env in production. */
+export function getBadmintonAdminUsername(): string {
+  return process.env.BADMINTON_ADMIN_USERNAME?.trim() || 'admin';
+}
+
+export function getBadmintonAdminPassword(): string {
+  return process.env.BADMINTON_PASSWORD?.trim() || 'badminton123';
+}
+
+export function getBadmintonSessionSecret(): string {
+  return (
+    process.env.BADMINTON_SESSION_SECRET?.trim() ||
+    process.env.BADMINTON_PASSWORD?.trim() ||
+    'badminton-dev-secret-change-me'
+  );
+}
