@@ -14,8 +14,10 @@ import {
   message,
 } from 'antd';
 import {
+  DownOutlined,
   InboxOutlined,
   PayCircleOutlined,
+  RightOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -110,6 +112,8 @@ export function BillsSection({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
   const [view, setView] = useState<'member' | 'all'>('member');
+  const [hidePaid, setHidePaid] = useState(true);
+  const [expandedMembers, setExpandedMembers] = useState<Set<string>>(new Set());
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedBill, setSelectedBill] = useState<BillWithPayments | null>(null);
@@ -275,7 +279,9 @@ export function BillsSection({
   const q = search.trim().toLowerCase();
 
   const filteredGrouped = grouped.filter(
-    (g) => !q || g.memberName.toLowerCase().includes(q)
+    (g) =>
+      (!q || g.memberName.toLowerCase().includes(q)) &&
+      (!hidePaid || g.bills.some((b) => b.paymentStatus !== 'PAID'))
   );
 
   const filteredBills = useMemo(
@@ -283,9 +289,10 @@ export function BillsSection({
       bills.filter((b) => {
         const matchSearch = !q || b.memberName.toLowerCase().includes(q);
         const matchStatus = !statusFilter || b.paymentStatus === statusFilter;
-        return matchSearch && matchStatus;
+        const matchHidePaid = !hidePaid || b.paymentStatus !== 'PAID';
+        return matchSearch && matchStatus && matchHidePaid;
       }),
-    [bills, q, statusFilter]
+    [bills, q, statusFilter, hidePaid]
   );
 
   const stats = useMemo(() => {
@@ -561,6 +568,14 @@ export function BillsSection({
                 { value: 'PAID', label: 'Lunas' },
               ]}
             />
+            <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--bd-muted)' }}>
+              <input
+                type="checkbox"
+                checked={hidePaid}
+                onChange={(e) => setHidePaid(e.target.checked)}
+              />
+              Sembunyikan yang lunas
+            </label>
             <div className="ml-auto">
               <Segmented
                 value={view}
@@ -578,13 +593,34 @@ export function BillsSection({
               <EmptyState icon={<InboxOutlined />}>Belum ada tagihan.</EmptyState>
             ) : (
               <div className="flex flex-col gap-3">
-                {filteredGrouped.map((group) => (
+                {filteredGrouped.map((group) => {
+                  const visibleBills = hidePaid
+                    ? group.bills.filter((b) => b.paymentStatus !== 'PAID')
+                    : group.bills;
+                  const expanded = expandedMembers.has(group.memberId);
+                  return (
                   <div
                     key={group.memberId}
                     className="bd-card"
                     style={{ padding: 16, borderRadius: 'var(--bd-radius-xl)' }}
                   >
                     <div className="flex items-center flex-wrap gap-3">
+                      <Button
+                        type="text"
+                        size="small"
+                        aria-label={expanded ? 'Tutup detail' : 'Buka detail'}
+                        aria-expanded={expanded}
+                        onClick={() => {
+                          setExpandedMembers((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(group.memberId)) next.delete(group.memberId);
+                            else next.add(group.memberId);
+                            return next;
+                          });
+                        }}
+                        disabled={visibleBills.length === 0}
+                        icon={expanded ? <DownOutlined /> : <RightOutlined />}
+                      />
                       <div className="min-w-0">
                         <div className="bd-name">{group.memberName}</div>
                         <div className="bd-section-sub">
@@ -624,19 +660,22 @@ export function BillsSection({
                       </div>
                     </div>
 
-                    <div className="mt-4">
-                      <ResponsiveTable
-                        rowKey="id"
-                        size="small"
-                        pagination={false}
-                        columns={billColumns}
-                        dataSource={group.bills}
-                        mobileTitleColumnKey="gameDate"
-                        renderMobileCard={renderBillCard}
-                      />
-                    </div>
+                    {expanded && visibleBills.length > 0 && (
+                      <div className="mt-4">
+                        <ResponsiveTable
+                          rowKey="id"
+                          size="small"
+                          pagination={false}
+                          columns={billColumns}
+                          dataSource={visibleBills}
+                          mobileTitleColumnKey="gameDate"
+                          renderMobileCard={renderBillCard}
+                        />
+                      </div>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )
           ) : (
@@ -923,7 +962,7 @@ export function BillsSection({
                 rowKey="id"
                 size="small"
                 pagination={false}
-                dataSource={selectedMember.bills}
+                dataSource={selectedMember.bills.filter((b) => b.paymentStatus !== 'PAID')}
                 mobileTitleColumnKey="gameDate"
                 columns={[
                   {
