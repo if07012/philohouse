@@ -65,10 +65,23 @@ const SURAH_OPTIONS: SurahOption[] = [
 ];
 const STORAGE_KEY = 'remember-ayah-items-v1';
 const AYAH_CACHE_STORAGE_KEY = 'remember-ayah-api-cache-v1';
+const AYAH_WORDS_CACHE_STORAGE_KEY = 'remember-ayah-words-indopak-cache-v1';
 const AYAH_API_BASE_URL = 'https://api.alquran.cloud/v1/ayah';
+const AYAH_WORDS_API_BASE_URL = 'https://api.quran.com/api/v4/verses/by_key';
 /** Global ayah index (1–6236) for Mishary Alafasy audio on cdn.islamic.network */
 const QURAN_AUDIO_ALAFASY_BASE = 'https://cdn.islamic.network/quran/audio/128/ar.alafasy';
 const ayahMemoryCache = new Map<string, AyahApiData>();
+const ayahWordsMemoryCache = new Map<string, string[]>();
+/** Wrong answers are held this long so the user can see the mistakes before the reset */
+const WRONG_RESET_MS = 10_000;
+const shuffleWords = <T,>(items: T[]): T[] => {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+};
 
 function getAlafasyAudioUrl(globalAyahNumber: number) {
   return `${QURAN_AUDIO_ALAFASY_BASE}/${globalAyahNumber}.mp3`;
@@ -85,6 +98,22 @@ type AyahApiData = {
 };
 
 type AyahCacheRecord = Record<string, AyahApiData>;
+type AyahWordsCacheRecord = Record<string, string[]>;
+
+type WordToken = { uid: string; text: string };
+
+type ScrambleAyahState = {
+  loading: boolean;
+  error: string | null;
+  solution: string[];
+  /** All words in their original shuffled order; the bank is this minus the slot */
+  tokens: WordToken[];
+  slot: WordToken[];
+  isCorrect: boolean;
+  /** Wrong answer held so the user can see the mistakes before the reset */
+  wrong: boolean;
+  mismatchIndices: number[];
+};
 
 export default function RememberPage() {
   const [selectedSurahId, setSelectedSurahId] = useState<number>(SURAH_OPTIONS[0].id);
@@ -150,6 +179,49 @@ export default function RememberPage() {
   const hasSentTelegramResultRef = useRef(false);
   const questionAudioRef = useRef<HTMLAudioElement | null>(null);
 
+  const [mode, setMode] = useState<'question' | 'scramble' | 'order'>('question');
+  const [scrambleSurahId, setScrambleSurahId] = useState<number>(SURAH_OPTIONS[0].id);
+  const [scrambleAyahIndex, setScrambleAyahIndex] = useState<number>(0);
+  const [scrambleAyahs, setScrambleAyahs] = useState<Record<number, ScrambleAyahState>>({});
+  const scrambleTelegramRef = useRef(false);
+  const wrongResetTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  /** Bumped on every submit (right or wrong) so the ayah audio plays once per attempt */
+  const [audioPlayKey, setAudioPlayKey] = useState(0);
+
+  // Ayah-order test (Urutan Ayat): whole ayahs of a chosen range, shuffled.
+  const [orderSurahId, setOrderSurahId] = useState<number>(SURAH_OPTIONS[0].id);
+  const [orderStartAyah, setOrderStartAyah] = useState<number>(1);
+  const [orderEndAyah, setOrderEndAyah] = useState<number>(3);
+  const [orderEntry, setOrderEntry] = useState<ScrambleAyahState | null>(null);
+  const orderResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const orderRequestRef = useRef(0);
+  const orderTelegramRef = useRef(false);
+  const [orderAttempts, setOrderAttempts] = useState(0);
+  /** Wrong attempts per ayah number, so the result can show which ayahs are commonly misplaced */
+  const [orderPositionErrors, setOrderPositionErrors] = useState<Record<number, number>>({});
+
+  const scrambleSurah = useMemo(
+    () => SURAH_OPTIONS.find((item) => item.id === scrambleSurahId) ?? SURAH_OPTIONS[0],
+    [scrambleSurahId]
+  );
+  const scrambleAyah = scrambleAyahIndex + 1;
+  /** Last submitted ayah drives audio, so it plays once per submit (correct or wrong) */
+  const submittedAyahKey = useMemo(() => {
+    if (mode !== 'scramble' || !audioPlayKey) return '';
+    return `${scrambleSurahId}:${scrambleAyah}:${audioPlayKey}`;
+  }, [mode, scrambleSurahId, scrambleAyah, audioPlayKey]);
+
+  const scrambleEntry = scrambleAyahs[scrambleAyah];
+
+  const orderSurah = useMemo(
+    () => SURAH_OPTIONS.find((item) => item.id === orderSurahId) ?? SURAH_OPTIONS[0],
+    [orderSurahId]
+  );
+  const orderAyahOptions = useMemo(
+    () => Array.from({ length: orderSurah.totalAyah }, (_, idx) => idx + 1),
+    [orderSurah.totalAyah]
+  );
+
   const selectedSurah = useMemo(
     () => SURAH_OPTIONS.find((item) => item.id === selectedSurahId) ?? SURAH_OPTIONS[0],
     [selectedSurahId]
@@ -187,7 +259,7 @@ export default function RememberPage() {
     };
 
     const q = activeQuestionRef.current;
-    if (!activeQuestionIdForAudio || !q || q.id !== activeQuestionIdForAudio) {
+    if (mode !== 'question' || !activeQuestionIdForAudio || !q || q.id !== activeQuestionIdForAudio) {
       stopCurrent();
       return;
     }
@@ -208,13 +280,103 @@ export default function RememberPage() {
         questionAudioRef.current = null;
       }
     };
-  }, [activeQuestionIdForAudio]);
+  }, [activeQuestionIdForAudio, mode]);
+
+  /** Scramble mode audio: plays once per submitted ayah (key changes on submit) */
+  useEffect(() => {
+    if (!submittedAyahKey) return;
+
+    const stop = () => {
+      const current = questionAudioRef.current;
+      if (current) {
+        current.pause();
+        current.src = '';
+        questionAudioRef.current = null;
+      }
+    };
+    stop();
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [surahPart, ayahPart] = submittedAyahKey.split(':');
+        const ayahData = await fetchAyahByReference(`${surahPart}:${ayahPart}`);
+        if (cancelled) return;
+        const audio = new Audio(getAlafasyAudioUrl(ayahData.number));
+        questionAudioRef.current = audio;
+        void audio.play().catch(() => {});
+      } catch {
+        // Audio is best-effort; the result stays visible and Replay remains available.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [submittedAyahKey]);
 
   function replayQuestionAudio() {
     const audio = questionAudioRef.current;
     if (!audio) return;
     audio.currentTime = 0;
     void audio.play().catch(() => {});
+  }
+
+  async function fetchAyahWords(surahId: number, ayah: number): Promise<string[]> {
+    const reference = `${surahId}:${ayah}`;
+    const cachedInMemory = ayahWordsMemoryCache.get(reference);
+    if (cachedInMemory) return cachedInMemory;
+
+    if (typeof window !== 'undefined') {
+      try {
+        const rawCache = window.localStorage.getItem(AYAH_WORDS_CACHE_STORAGE_KEY);
+        if (rawCache) {
+          const parsedCache = JSON.parse(rawCache) as AyahWordsCacheRecord;
+          const cachedFromStorage = parsedCache[reference];
+          if (cachedFromStorage) {
+            ayahWordsMemoryCache.set(reference, cachedFromStorage);
+            return cachedFromStorage;
+          }
+        }
+      } catch {
+        window.localStorage.removeItem(AYAH_WORDS_CACHE_STORAGE_KEY);
+      }
+    }
+
+    const response = await fetch(
+      `${AYAH_WORDS_API_BASE_URL}/${surahId}:${ayah}?words=true&word_fields=text_indopak`
+    );
+    if (!response.ok) {
+      throw new Error(`Failed to fetch ayah words: ${reference}`);
+    }
+
+    const body = (await response.json()) as {
+      verse?: {
+        words?: Array<{ position: number; char_type_name?: string; text_indopak?: string }>;
+      };
+    };
+    const verseWords = body.verse?.words ?? [];
+    const words = verseWords
+      .filter((word) => word.char_type_name === 'word' && word.text_indopak)
+      .sort((a, b) => a.position - b.position)
+      .map((word) => word.text_indopak as string);
+    if (!words?.length) {
+      throw new Error(`Invalid ayah words response: ${reference}`);
+    }
+
+    ayahWordsMemoryCache.set(reference, words);
+    if (typeof window !== 'undefined') {
+      try {
+        const rawCache = window.localStorage.getItem(AYAH_WORDS_CACHE_STORAGE_KEY);
+        const parsedCache = rawCache ? (JSON.parse(rawCache) as AyahWordsCacheRecord) : {};
+        parsedCache[reference] = words;
+        window.localStorage.setItem(AYAH_WORDS_CACHE_STORAGE_KEY, JSON.stringify(parsedCache));
+      } catch {
+        window.localStorage.removeItem(AYAH_WORDS_CACHE_STORAGE_KEY);
+      }
+    }
+    return words;
   }
 
   async function playAyahAudioByKey(optionKey: string) {
@@ -230,7 +392,6 @@ export default function RememberPage() {
         current.pause();
         current.src = '';
       }
-
       const audio = new Audio(getAlafasyAudioUrl(ayahData.number));
       questionAudioRef.current = audio;
       void audio.play().catch(() => {});
@@ -465,7 +626,477 @@ export default function RememberPage() {
         question.id === questionId ? { ...question, selectedOptionKey: optionKey } : question
       )
     );
+    void playAyahAudioByKey(optionKey);
   }
+
+  function bankOf(entry: ScrambleAyahState): WordToken[] {
+    const placed = new Set(entry.slot.map((token) => token.uid));
+    return entry.tokens.filter((token) => !placed.has(token.uid));
+  }
+
+  /** Shared by both tests: place at a slot index, reorder in the slot, or send back to the bank. */
+  function withTokenMoved(
+    entry: ScrambleAyahState,
+    uid: string,
+    target: number | 'bank'
+  ): ScrambleAyahState {
+    if (entry.isCorrect) return entry;
+    const slot = [...entry.slot];
+    const fromIndex = slot.findIndex((token) => token.uid === uid);
+    const token = fromIndex >= 0 ? slot[fromIndex] : entry.tokens.find((item) => item.uid === uid);
+
+    if (target === 'bank') {
+      if (fromIndex === -1) return entry;
+      slot.splice(fromIndex, 1);
+      return { ...entry, slot, wrong: false, mismatchIndices: [] };
+    }
+    if (!token) return entry;
+    if (fromIndex >= 0) slot.splice(fromIndex, 1);
+    slot.splice(Math.min(target, slot.length), 0, token);
+    return { ...entry, slot, wrong: false, mismatchIndices: [] };
+  }
+
+  /** Shared by both tests: position-by-position comparison against the solution. */
+  function checkEntry(entry: ScrambleAyahState) {
+    const isCorrect =
+      entry.slot.length === entry.solution.length &&
+      entry.slot.every((token, index) => token.text === entry.solution[index]);
+    if (isCorrect) return { isCorrect: true, mismatchIndices: [] as number[] };
+    return {
+      isCorrect: false,
+      mismatchIndices: entry.slot
+        .map((token, index) => (token.text === entry.solution[index] ? -1 : index))
+        .filter((index) => index !== -1),
+    };
+  }
+
+  /** Fills a bank of shuffled tokens, rotating by one so it never starts already solved. */
+  function buildScrambleState(words: string[], uidPrefix = 'w'): ScrambleAyahState {
+    const solution = words;
+    let tokens: WordToken[] = words.map((text, position) => ({
+      uid: `${uidPrefix}-${position}`,
+      text,
+    }));
+    tokens = shuffleWords(tokens);
+    if (
+      tokens.length > 1 &&
+      tokens.every((token, index) => token.text === solution[index])
+    ) {
+      tokens = [...tokens.slice(1), tokens[0]];
+    }
+    return {
+      loading: false,
+      error: null,
+      solution,
+      tokens,
+      slot: [],
+      isCorrect: false,
+      wrong: false,
+      mismatchIndices: [],
+    };
+  }
+
+  const emptyEntry = (loading: boolean, error: string | null = null): ScrambleAyahState => ({
+    loading,
+    error,
+    solution: [],
+    tokens: [],
+    slot: [],
+    isCorrect: false,
+    wrong: false,
+    mismatchIndices: [],
+  });
+
+  async function ensureScrambleAyah(surahId: number, ayah: number) {
+    if (scrambleAyahs[ayah]) return;
+    setScrambleAyahs((prev) => ({ ...prev, [ayah]: emptyEntry(true) }));
+    try {
+      const words = await fetchAyahWords(surahId, ayah);
+      setScrambleAyahs((prev) => ({ ...prev, [ayah]: buildScrambleState(words) }));
+    } catch (error) {
+      setScrambleAyahs((prev) => ({
+        ...prev,
+        [ayah]: emptyEntry(
+          false,
+          error instanceof Error ? error.message : 'Failed to load ayah words.'
+        ),
+      }));
+    }
+  }
+
+  async function loadOrderRange(surahId: number, startAyah: number, endAyah: number) {
+    const requestId = orderRequestRef.current + 1;
+    orderRequestRef.current = requestId;
+    clearTimeout(orderResetTimer.current ?? undefined);
+    orderResetTimer.current = null;
+    setOrderEntry(emptyEntry(true));
+
+    try {
+      const range = await fetchAyahRange(surahId, startAyah, endAyah);
+      if (orderRequestRef.current !== requestId) return;
+      setOrderEntry(buildScrambleState(range, 'a'));
+    } catch (error) {
+      if (orderRequestRef.current !== requestId) return;
+      setOrderEntry(
+        emptyEntry(false, error instanceof Error ? error.message : 'Failed to load ayahs.')
+      );
+    }
+  }
+
+  function moveTokenToSlot(ayah: number, uid: string, insertAt?: number) {
+    clearTimeout(wrongResetTimers.current[ayah]);
+    delete wrongResetTimers.current[ayah];
+    setScrambleAyahs((prev) => {
+      const entry = prev[ayah];
+      if (!entry || entry.isCorrect) return prev;
+      const token = entry.tokens.find((item) => item.uid === uid);
+      if (!token || entry.slot.some((item) => item.uid === uid)) return prev;
+      const slot = [...entry.slot];
+      slot.splice(insertAt ?? slot.length, 0, token);
+      return {
+        ...prev,
+        [ayah]: { ...entry, slot, wrong: false, mismatchIndices: [] },
+      };
+    });
+  }
+
+  /** Plays the current ayah's recitation (word mode has one ayah per screen). */
+  function playCurrentScrambleAyah() {
+    playAyahAudio(scrambleSurahId, scrambleAyah);
+  }
+
+  /** Word-mode move wrapper used by drag/drop so moving a word plays the ayah. */
+  function dropScrambleToken(ayah: number, uid: string, action: 'slot' | 'bank' | 'reorder', insertAt?: number) {
+    if (action === 'bank') moveTokenWithinSlot(ayah, uid, null);
+    else if (action === 'reorder') moveTokenWithinSlot(ayah, uid, insertAt ?? null);
+    else moveTokenToSlot(ayah, uid, insertAt);
+    playCurrentScrambleAyah();
+  }
+
+  /** Reorders within the slot, or returns the token to the bank when insertAt is omitted. */
+  function moveTokenWithinSlot(ayah: number, uid: string, insertAt: number | null) {
+    setScrambleAyahs((prev) => {
+      const entry = prev[ayah];
+      if (!entry || entry.isCorrect) return prev;
+      const fromIndex = entry.slot.findIndex((item) => item.uid === uid);
+      if (fromIndex === -1) return prev;
+
+      if (insertAt === null) {
+        return {
+          ...prev,
+          [ayah]: {
+            ...entry,
+            slot: entry.slot.filter((item) => item.uid !== uid),
+            wrong: false,
+            mismatchIndices: [],
+          },
+        };
+      }
+
+      const slot = [...entry.slot];
+      const [token] = slot.splice(fromIndex, 1);
+      const target = Math.min(insertAt, slot.length);
+      slot.splice(target, 0, token);
+      return { ...prev, [ayah]: { ...entry, slot } };
+    });
+  }
+
+  function moveTokenToBank(ayah: number, uid: string) {
+    setScrambleAyahs((prev) => {
+      const entry = prev[ayah];
+      if (!entry || entry.isCorrect) return prev;
+      if (!entry.slot.some((item) => item.uid === uid)) return prev;
+      return {
+        ...prev,
+        [ayah]: {
+          ...entry,
+          slot: entry.slot.filter((item) => item.uid !== uid),
+          wrong: false,
+          mismatchIndices: [],
+        },
+      };
+    });
+  }
+
+  async function fetchAyahRange(
+    surahId: number,
+    startAyah: number,
+    endAyah: number
+  ): Promise<string[]> {
+    const from = Math.min(startAyah, endAyah);
+    const to = Math.max(startAyah, endAyah);
+    const response = await fetch(
+      `https://api.quran.com/api/v4/verses/by_chapter/${surahId}?fields=text_indopak&per_page=286`
+    );
+    if (!response.ok) {
+      throw new Error(`Failed to fetch ayahs ${surahId}:${from}-${to}`);
+    }
+    const body = (await response.json()) as {
+      verses?: Array<{ verse_number: number; text_indopak?: string }>;
+    };
+    const texts = (body.verses ?? [])
+      .filter((verse) => verse.verse_number >= from && verse.verse_number <= to)
+      .sort((a, b) => a.verse_number - b.verse_number)
+      .map((verse) => (verse.text_indopak ?? '').trim())
+      .filter(Boolean);
+    if (!texts.length) {
+      throw new Error(`No ayahs returned for ${surahId}:${from}-${to}`);
+    }
+    return texts;
+  }
+
+  function clearWrongAnswer(ayah: number) {
+    clearTimeout(wrongResetTimers.current[ayah]);
+    delete wrongResetTimers.current[ayah];
+    setScrambleAyahs((prev) => {
+      const entry = prev[ayah];
+      if (!entry || !entry.wrong) return prev;
+      return {
+        ...prev,
+        [ayah]: { ...entry, slot: [], wrong: false, mismatchIndices: [] },
+      };
+    });
+  }
+
+  function submitScrambleAyah(ayah: number) {
+    const entry = scrambleAyahs[ayah];
+    if (!entry || entry.isCorrect || entry.wrong || entry.loading || entry.error) return;
+    if (entry.slot.length !== entry.solution.length) return;
+
+    const result = checkEntry(entry);
+    clearTimeout(wrongResetTimers.current[ayah]);
+    delete wrongResetTimers.current[ayah];
+
+    if (result.isCorrect) {
+      setScrambleAyahs((prev) => ({
+        ...prev,
+        [ayah]: { ...entry, isCorrect: true, wrong: false, mismatchIndices: [] },
+      }));
+    } else {
+      // Hold the wrong order so the user sees which positions are off, then reset it.
+      wrongResetTimers.current[ayah] = setTimeout(() => {
+        delete wrongResetTimers.current[ayah];
+        setScrambleAyahs((current) => {
+          const currentEntry = current[ayah];
+          if (!currentEntry || !currentEntry.wrong) return current;
+          return {
+            ...current,
+            [ayah]: { ...currentEntry, slot: [], wrong: false, mismatchIndices: [] },
+          };
+        });
+      }, WRONG_RESET_MS);
+      setScrambleAyahs((prev) => ({
+        ...prev,
+        [ayah]: { ...entry, wrong: true, mismatchIndices: result.mismatchIndices },
+      }));
+    }
+
+    // Play the ayah on every submit — right or wrong — so the user hears it.
+    setAudioPlayKey((prev) => prev + 1);
+  }
+
+  function submitOrderRange() {
+    const entry = orderEntry;
+    if (!entry || entry.isCorrect || entry.wrong || entry.loading || entry.error) return;
+    if (entry.slot.length !== entry.solution.length) return;
+
+    const result = checkEntry(entry);
+    clearTimeout(orderResetTimer.current ?? undefined);
+    orderResetTimer.current = null;
+
+    if (result.isCorrect) {
+      setOrderEntry({ ...entry, isCorrect: true, wrong: false, mismatchIndices: [] });
+      sendOrderResultToTelegram(orderAttempts + 1);
+    } else {
+      const firstAyah = Math.min(orderStartAyah, orderEndAyah);
+      setOrderAttempts((prev) => prev + 1);
+      setOrderPositionErrors((prev) => {
+        const next = { ...prev };
+        for (const index of result.mismatchIndices) {
+          const ayahNumber = firstAyah + index;
+          next[ayahNumber] = (next[ayahNumber] ?? 0) + 1;
+        }
+        return next;
+      });
+      orderResetTimer.current = setTimeout(() => {
+        orderResetTimer.current = null;
+        setOrderEntry((current) =>
+          current && current.wrong
+            ? { ...current, slot: [], wrong: false, mismatchIndices: [] }
+            : current
+        );
+      }, WRONG_RESET_MS);
+      setOrderEntry({ ...entry, wrong: true, mismatchIndices: result.mismatchIndices });
+      sendOrderWrongToTelegram(entry, result.mismatchIndices);
+    }
+
+    // Play the range's first ayah so the user hears the starting point.
+    playAyahAudio(orderSurahId, Math.min(orderStartAyah, orderEndAyah));
+  }
+
+  function resetOrderRange(surahId: number, startAyah?: number, endAyah?: number) {
+    setOrderSurahId(surahId);
+    if (startAyah !== undefined) setOrderStartAyah(startAyah);
+    if (endAyah !== undefined) setOrderEndAyah(endAyah);
+    orderTelegramRef.current = false;
+    setOrderAttempts(0);
+    setOrderPositionErrors({});
+  }
+
+  function sendOrderWrongToTelegram(entry: ScrambleAyahState, mismatchIndices: number[]) {
+    const firstAyah = Math.min(orderStartAyah, orderEndAyah);
+    const lines = mismatchIndices.map((index) => {
+      const ayahNumber = firstAyah + index;
+      const placed = entry.slot[index]?.text ?? '';
+      const expected = entry.solution[index] ?? '';
+      const preview = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text);
+      return `- Position ${index + 1} (${orderSurah.name}: ${ayahNumber})\n  placed: ${preview(placed)}\n  should be: ${preview(expected)}`;
+    });
+
+    const message = [
+      '<b>Remember Ayah Order — Wrong Answer</b>',
+      '',
+      `Surah: <b>${orderSurah.name}</b> (${firstAyah}–${Math.max(orderStartAyah, orderEndAyah)})`,
+      `Attempt: <b>${orderAttempts + 1}</b>`,
+      `Wrong positions: <b>${mismatchIndices.length}</b>`,
+      '',
+      ...lines,
+    ].join('\n');
+
+    void fetch('/api/telegram/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }).catch(() => {});
+  }
+
+  function sendOrderResultToTelegram(attempts: number) {
+    if (orderTelegramRef.current) return;
+    orderTelegramRef.current = true;
+
+    const from = Math.min(orderStartAyah, orderEndAyah);
+    const to = Math.max(orderStartAyah, orderEndAyah);
+    const wrongAyahs = Object.entries(orderPositionErrors)
+      .map(([ayah, count]) => ({ ayah: Number(ayah), count }))
+      .sort((a, b) => b.count - a.count || a.ayah - b.ayah)
+      .map(({ ayah, count }) => `- ${orderSurah.name}: ${ayah} — ${count}x misplaced`);
+
+    const message = [
+      '<b>Remember Ayah Order Result</b>',
+      '',
+      `Surah: <b>${orderSurah.name}</b> (${from}–${to})`,
+      `Ayahs: <b>${to - from + 1}</b>`,
+      `Attempts: <b>${attempts}</b>`,
+      `Result: <b>Correct</b>`,
+      ...(wrongAyahs.length ? ['', '<b>Ayahs misplaced in wrong attempts</b>', ...wrongAyahs] : []),
+    ].join('\n');
+
+    void fetch('/api/telegram/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }).catch(() => {});
+  }
+
+  function playAyahAudio(surahId: number, ayah: number) {
+    void (async () => {
+      try {
+        const ayahData = await fetchAyahByReference(`${surahId}:${ayah}`);
+        const current = questionAudioRef.current;
+        if (current) {
+          current.pause();
+          current.src = '';
+        }
+        const audio = new Audio(getAlafasyAudioUrl(ayahData.number));
+        questionAudioRef.current = audio;
+        void audio.play().catch(() => {});
+      } catch {
+        // Audio is best-effort; dragging and submitting still work without it.
+      }
+    })();
+  }
+
+  function moveOrderToken(uid: string, target: number | 'bank') {
+    clearTimeout(orderResetTimer.current ?? undefined);
+    orderResetTimer.current = null;
+    setOrderEntry((current) => (current ? withTokenMoved(current, uid, target) : current));
+
+    // Clicking or dragging an ayah plays it, so you hear what you are moving (uids are `a-<offset>`).
+    const offset = Number(uid.split('-')[1]);
+    if (Number.isFinite(offset)) {
+      playAyahAudio(orderSurahId, Math.min(orderStartAyah, orderEndAyah) + offset);
+    }
+  }
+
+  function clearOrderWrong() {
+    clearTimeout(orderResetTimer.current ?? undefined);
+    orderResetTimer.current = null;
+    setOrderEntry((current) =>
+      current && current.wrong
+        ? { ...current, slot: [], wrong: false, mismatchIndices: [] }
+        : current
+    );
+  }
+
+  useEffect(() => {
+    if (mode !== 'order') return;
+    void loadOrderRange(orderSurahId, orderStartAyah, orderEndAyah);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, orderSurahId, orderStartAyah, orderEndAyah]);
+
+  useEffect(() => {
+    const audio = questionAudioRef.current;
+    if (mode !== 'order' && audio) {
+      audio.pause();
+      audio.src = '';
+      questionAudioRef.current = null;
+    }
+  }, [mode]);
+
+  function resetScrambleRun(surahId: number) {
+    Object.values(wrongResetTimers.current).forEach((timer) => clearTimeout(timer));
+    wrongResetTimers.current = {};
+    setScrambleSurahId(surahId);
+    setScrambleAyahIndex(0);
+    setScrambleAyahs({});
+    scrambleTelegramRef.current = false;
+  }
+
+  useEffect(() => {
+    if (mode !== 'scramble') return;
+    void ensureScrambleAyah(scrambleSurahId, scrambleAyah);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, scrambleSurahId, scrambleAyah]);
+
+  useEffect(() => {
+    const timers = wrongResetTimers.current;
+    return () => {
+      Object.values(timers).forEach((timer) => clearTimeout(timer));
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mode !== 'scramble') return;
+    const total = scrambleSurah.totalAyah;
+    const allCorrect = Array.from({ length: total }, (_, idx) => scrambleAyahs[idx + 1]?.isCorrect === true).every(Boolean);
+    if (!allCorrect || scrambleTelegramRef.current) return;
+
+    scrambleTelegramRef.current = true;
+    const message = [
+      '<b>Remember Surah Scramble Result</b>',
+      '',
+      `Surah: <b>${scrambleSurah.name}</b> (1–${total})`,
+      `Total Question: <b>${total}</b>`,
+      `Correct: <b>${total}</b>`,
+      `Failed: <b>0</b>`,
+    ].join('\n');
+
+    void fetch('/api/telegram/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }).catch(() => {});
+  }, [mode, scrambleAyahs, scrambleSurah]);
 
   function buildResultSummary(questions: typeof generatedQuestions) {
     const total = questions.length;
@@ -573,6 +1204,437 @@ export default function RememberPage() {
           </p>
         </header>
 
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Test mode">
+          {([
+            { id: 'question', label: 'Question' },
+            { id: 'scramble', label: 'Susun Ayat' },
+            { id: 'order', label: 'Urutan Ayat' },
+          ] as const).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === option.id}
+              onClick={() => setMode(option.id)}
+              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                mode === option.id
+                  ? 'bg-[#4a8c88] text-white'
+                  : 'border border-[#4a8c88] text-[#2e4f4f] hover:bg-[#eef6f5]'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'order' ? (
+          <section className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-3">
+              <label className="space-y-2">
+                <span className="block text-sm font-medium text-gray-700">Surah</span>
+                <select
+                  value={orderSurahId}
+                  onChange={(event) => {
+                    const surahId = Number(event.target.value);
+                    const total =
+                      SURAH_OPTIONS.find((item) => item.id === surahId)?.totalAyah ?? 1;
+                    resetOrderRange(surahId, 1, Math.min(3, total));
+                  }}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-[#4a8c88]"
+                >
+                  {SURAH_OPTIONS.map((surah) => (
+                    <option key={surah.id} value={surah.id}>
+                      {surah.id}. {surah.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-2">
+                <span className="block text-sm font-medium text-gray-700">Start Ayah</span>
+                <select
+                  value={orderStartAyah}
+                  onChange={(event) => setOrderStartAyah(Number(event.target.value))}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-[#4a8c88]"
+                >
+                  {orderAyahOptions.map((ayah) => (
+                    <option key={ayah} value={ayah}>
+                      Ayah {ayah}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-2">
+                <span className="block text-sm font-medium text-gray-700">End Ayah</span>
+                <select
+                  value={orderEndAyah}
+                  onChange={(event) => setOrderEndAyah(Number(event.target.value))}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-[#4a8c88]"
+                >
+                  {orderAyahOptions.map((ayah) => (
+                    <option key={ayah} value={ayah}>
+                      Ayah {ayah}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {orderEntry?.loading ? (
+              <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-500">
+                Loading ayahs...
+              </p>
+            ) : orderEntry?.error ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                {orderEntry.error}
+              </p>
+            ) : orderEntry ? (
+              <div className="space-y-4 rounded-lg border border-gray-200 p-4">
+                <div
+                  className="min-h-[88px] rounded-md border border-gray-200 bg-gray-50 p-3"
+                  onDragOver={(event) => {
+                    if (!orderEntry.isCorrect) event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const uid = event.dataTransfer.getData('text/plain');
+                    if (uid && !orderEntry.isCorrect) moveOrderToken(uid, orderEntry.slot.length);
+                  }}
+                >
+                  {orderEntry.slot.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-gray-400">
+                      Tap or drag the ayahs below to order them from first to last
+                    </p>
+                  ) : (
+                    <ol className="space-y-2">
+                      {orderEntry.slot.map((token, index) => (
+                        <li
+                          key={token.uid}
+                          draggable={!orderEntry.isCorrect}
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData('text/plain', token.uid);
+                            event.dataTransfer.effectAllowed = 'move';
+                          }}
+                          onDragOver={(event) => {
+                            if (!orderEntry.isCorrect) event.preventDefault();
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const uid = event.dataTransfer.getData('text/plain');
+                            if (uid && uid !== token.uid) moveOrderToken(uid, index);
+                          }}
+                          onClick={() => moveOrderToken(token.uid, 'bank')}
+                          className={`cursor-grab rounded-md border p-2 active:cursor-grabbing ${
+                            orderEntry.isCorrect
+                              ? 'border-green-500 bg-green-50'
+                              : orderEntry.mismatchIndices.includes(index)
+                                ? 'border-red-500 bg-red-50'
+                                : 'border-gray-300 bg-white hover:border-[#4a8c88]'
+                          }`}
+                        >
+                          <p
+                            dir="rtl"
+                            className="font-quran-indopak text-xl leading-[2.2] whitespace-pre-line text-gray-900 sm:text-2xl"
+                          >
+                            {token.text}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+
+                {!orderEntry.isCorrect && !orderEntry.wrong && bankOf(orderEntry).length > 0 && (
+                  <div
+                    className="space-y-2"
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const uid = event.dataTransfer.getData('text/plain');
+                      if (uid) moveOrderToken(uid, 'bank');
+                    }}
+                  >
+                    {bankOf(orderEntry).map((token) => (
+                      <button
+                        key={token.uid}
+                        type="button"
+                        draggable
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData('text/plain', token.uid);
+                          event.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onClick={() => moveOrderToken(token.uid, orderEntry.slot.length)}
+                        className="block w-full cursor-grab rounded-md border border-gray-300 bg-white p-2 text-left hover:border-[#4a8c88] active:cursor-grabbing"
+                      >
+                        <span
+                          dir="rtl"
+                          className="font-quran-indopak block text-xl leading-[2.2] whitespace-pre-line text-gray-900 sm:text-2xl"
+                        >
+                          {token.text}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {orderEntry.isCorrect ? (
+                  <p className="text-xs text-green-700">Correct. The ayahs are in order.</p>
+                ) : orderEntry.wrong ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="text-xs text-red-700">
+                      Not quite — ayahs in red are out of place. Resetting in{' '}
+                      {Math.round(WRONG_RESET_MS / 1000)}s.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={clearOrderWrong}
+                      className="rounded-md border border-red-300 px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                    >
+                      Reset now
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500">
+                    {orderEntry.slot.length} / {orderEntry.solution.length} ayahs placed
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={replayQuestionAudio}
+                    className="rounded-md border border-[#4a8c88] px-3 py-1 text-xs font-medium text-[#2e4f4f] hover:bg-[#eef6f5]"
+                  >
+                    Replay audio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={submitOrderRange}
+                    disabled={
+                      orderEntry.isCorrect ||
+                      orderEntry.wrong ||
+                      orderEntry.slot.length !== orderEntry.solution.length
+                    }
+                    className="rounded-md bg-[#4a8c88] px-3 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Submit
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        ) : mode === 'scramble' ? (
+          <section className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="space-y-2">
+                <span className="block text-sm font-medium text-gray-700">Surah</span>
+                <select
+                  value={scrambleSurahId}
+                  onChange={(event) => resetScrambleRun(Number(event.target.value))}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-[#4a8c88]"
+                >
+                  {SURAH_OPTIONS.map((surah) => (
+                    <option key={surah.id} value={surah.id}>
+                      {surah.id}. {surah.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="space-y-2 self-end text-sm text-gray-600">
+                <p>
+                  Ayah <strong>{scrambleAyah}</strong> of <strong>{scrambleSurah.totalAyah}</strong>
+                </p>
+                <p className="text-xs text-gray-500">
+                  Next unlocks after you order this ayah correctly.
+                </p>
+              </div>
+            </div>
+
+            {scrambleEntry?.loading ? (
+              <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-500">
+                Loading words...
+              </p>
+            ) : scrambleEntry?.error ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                {scrambleEntry.error}
+              </p>
+            ) : scrambleEntry ? (
+              <div className="space-y-4 rounded-lg border border-gray-200 p-4">
+                <div
+                  className="min-h-[88px] rounded-md border border-gray-200 bg-gray-50 p-3"
+                  onDragOver={(event) => {
+                    if (!scrambleEntry.isCorrect) event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const uid = event.dataTransfer.getData('text/plain');
+                    if (!uid || scrambleEntry.isCorrect) return;
+                    const inSlot = scrambleEntry.slot.some((token) => token.uid === uid);
+                    if (inSlot) dropScrambleToken(scrambleAyah, uid, 'reorder', scrambleEntry.slot.length);
+                    else dropScrambleToken(scrambleAyah, uid, 'slot');
+                  }}
+                >
+                  {scrambleEntry.slot.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-gray-400">
+                      Tap or drag the words below to build the ayah
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2" dir="rtl">
+                      {scrambleEntry.slot.map((token, index) => (
+                        <button
+                          key={token.uid}
+                          type="button"
+                          draggable={!scrambleEntry.isCorrect}
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData('text/plain', token.uid);
+                            event.dataTransfer.effectAllowed = 'move';
+                          }}
+                          onDragOver={(event) => {
+                            if (!scrambleEntry.isCorrect) event.preventDefault();
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const uid = event.dataTransfer.getData('text/plain');
+                            if (!uid || scrambleEntry.isCorrect || uid === token.uid) return;
+                            const fromSlot = scrambleEntry.slot.some((item) => item.uid === uid);
+                            if (fromSlot) dropScrambleToken(scrambleAyah, uid, 'reorder', index);
+                            else dropScrambleToken(scrambleAyah, uid, 'slot', index);
+                          }}
+                          onClick={() => {
+                            moveTokenToBank(scrambleAyah, token.uid);
+                            playCurrentScrambleAyah();
+                          }}
+                          disabled={scrambleEntry.isCorrect}
+                          aria-label={`Remove word ${index + 1}`}
+                          className={`cursor-grab rounded-md border px-3 py-1 font-quran-indopak text-2xl leading-[2] active:cursor-grabbing ${
+                            scrambleEntry.isCorrect
+                              ? 'border-green-500 bg-green-50'
+                              : scrambleEntry.mismatchIndices.includes(index)
+                                ? 'border-red-500 bg-red-50'
+                                : 'border-gray-300 bg-white hover:border-[#4a8c88]'
+                          } disabled:cursor-default`}
+                        >
+                          {token.text}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {!scrambleEntry.isCorrect && !scrambleEntry.wrong && bankOf(scrambleEntry).length > 0 && (
+                  <div
+                    className="flex flex-wrap gap-2"
+                    dir="rtl"
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const uid = event.dataTransfer.getData('text/plain');
+                      if (!uid) return;
+                      if (scrambleEntry.slot.some((token) => token.uid === uid)) {
+                        dropScrambleToken(scrambleAyah, uid, 'bank');
+                      }
+                    }}
+                  >
+                    {bankOf(scrambleEntry).map((token) => (
+                      <button
+                        key={token.uid}
+                        type="button"
+                        draggable
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData('text/plain', token.uid);
+                          event.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onClick={() => {
+                          moveTokenToSlot(scrambleAyah, token.uid);
+                          playCurrentScrambleAyah();
+                        }}
+                        className="cursor-grab rounded-md border border-gray-300 bg-white px-3 py-1 font-quran-indopak text-2xl leading-[2] hover:border-[#4a8c88] active:cursor-grabbing"
+                      >
+                        {token.text}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {scrambleEntry.isCorrect ? (
+                  <p className="text-xs text-green-700">
+                    Correct. This ayah matches the source order.
+                  </p>
+                ) : scrambleEntry.wrong ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="text-xs text-red-700">
+                      Not quite — words in red are out of place. Resetting in{' '}
+                      {Math.round(WRONG_RESET_MS / 1000)}s so you can order it again.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => clearWrongAnswer(scrambleAyah)}
+                      className="rounded-md border border-red-300 px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                    >
+                      Reset now
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500">
+                    {scrambleEntry.slot.length} / {scrambleEntry.solution.length} words placed
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setScrambleAyahIndex((prev) => Math.max(0, prev - 1))}
+                      disabled={scrambleAyahIndex === 0}
+                      className="rounded-md border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      onClick={replayQuestionAudio}
+                      disabled={!scrambleEntry.isCorrect}
+                      className="rounded-md border border-[#4a8c88] px-3 py-1 text-xs font-medium text-[#2e4f4f] hover:bg-[#eef6f5] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Replay audio
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => submitScrambleAyah(scrambleAyah)}
+                      disabled={
+                        scrambleEntry.isCorrect ||
+                        scrambleEntry.wrong ||
+                        scrambleEntry.slot.length !== scrambleEntry.solution.length
+                      }
+                      className="rounded-md bg-[#4a8c88] px-3 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Submit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScrambleAyahIndex((prev) =>
+                          Math.min(scrambleSurah.totalAyah - 1, prev + 1)
+                        )
+                      }
+                      disabled={
+                        !scrambleEntry.isCorrect ||
+                        scrambleAyahIndex >= scrambleSurah.totalAyah - 1
+                      }
+                      className="rounded-md bg-[#4a8c88] px-3 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        ) : (
+        <>
         <div className="grid gap-4 md:grid-cols-2">
           <label className="space-y-2">
             <span className="block text-sm font-medium text-gray-700">Surah</span>
@@ -828,6 +1890,8 @@ export default function RememberPage() {
             <p className="text-xs text-gray-500">Sending result to Telegram...</p>
           ) : null}
         </section>
+        </>
+        )}
       </section>
     </main>
   );

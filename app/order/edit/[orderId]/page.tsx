@@ -11,9 +11,6 @@ import OrderSummary from "../../components/OrderSummary";
 import type { OrderState, OrderItem, SizeOption, CookieProduct } from "../../types";
 import {
   COOKIE_PRODUCTS,
-  GOOGLE_SHEET_ID,
-  buildSheetRow,
-  buildCookieDetailRows,
   buildTelegramOrderUpdateMessage,
 } from "../../data/cookies";
 

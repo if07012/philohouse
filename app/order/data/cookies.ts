@@ -4,14 +4,6 @@ const WHATSAPP_NUMBER: Record<string, string | undefined> = {
   "Cindy": process.env.NEXT_PUBLIC_SALES_WA,
 };
 
-// Google Sheet ID for order storage. Get from the sheet URL: .../d/SHEET_ID/edit
-// Option 1: Set NEXT_PUBLIC_GOOGLE_SHEET_ID in .env.local
-// Option 2: Replace the empty string below with your Sheet ID
-export const GOOGLE_SHEET_ID =
-  (typeof process !== "undefined" &&
-    process.env?.NEXT_PUBLIC_GOOGLE_SHEET_ID) ||
-  "";
-
 /**
  * Get base URL for the application
  */
@@ -488,62 +480,6 @@ export function buildTelegramOrderMessage(order: {
   return msg;
 }
 
-export function buildSheetRow(order: {
-  orderId: string;
-  orderDate: string;
-  customer: { name: string; whatsapp: string; address: string; note: string; sales?: string };
-  orderType: string;
-  items: { name: string; size: string; quantity: number; subtotal: number }[];
-  total: number;
-}, spinFields?: any): Record<string, string | number> {
-  const typeLabel = order.orderType === "single" ? "Single (Satuan)" : "Hampers";
-  const itemsStr = order.items
-    .map(
-      (i) =>
-        `${i.name} ${i.size} x ${i.quantity} = Rp ${i.subtotal.toLocaleString("id-ID")}`
-    )
-    .join(" | ");
-  const normalizedWhatsApp = normalizeWhatsAppNumber(order.customer.whatsapp);
-  const eligibleForGift = spinFields?.eligibleForGift ?? (getSpinChances(order.total) >= 1 ? "Ya" : "Tidak");
-  const spinsUsed = spinFields?.spinsUsed ?? 0;
-  const spinCompleted = spinFields?.spinCompleted ?? "Tidak";
-  const invoiceGenerated = spinFields?.invoiceGenerated ?? "";
-  const invoiceSent = spinFields?.invoiceSent ?? "";
-  return {
-    "Order ID": order.orderId,
-    "Order Date": order.orderDate,
-    "Customer Name": order.customer.name,
-    WhatsApp: normalizedWhatsApp,
-    Address: order.customer.address,
-    Note: order.customer.note || "",
-    Sales: order.customer.sales || "",
-    "Order Type": typeLabel,
-    Items: itemsStr,
-    Total: order.total,
-    "Eligible for Gift": eligibleForGift,
-    "Spins Used": spinsUsed,
-    "Spin Completed": spinCompleted,
-    "Invoice Generated": invoiceGenerated,
-    "Invoice Sent": invoiceSent,
-  };
-}
-
-/** One row per cookie item for the "Cookie Details" sheet */
-export function buildCookieDetailRows(order: {
-  orderId: string;
-  customer: { name: string };
-  items: { name: string; size: string; quantity: number; subtotal: number }[];
-}): Record<string, string | number>[] {
-  return order.items.map((item) => ({
-    "Order ID": order.orderId,
-    "Customer Name": order.customer.name,
-    "Cookie Name": item.name,
-    Size: item.size,
-    Quantity: item.quantity,
-    Subtotal: item.subtotal,
-  }));
-}
-
 /** Spin wheel: every Rp 500,000 = 1 spin chance */
 export const SPIN_THRESHOLD = 500_000;
 
@@ -556,19 +492,6 @@ export interface SpinPrize {
   label: string;
   type: "discount" | "cookie";
   value?: string; // e.g. "10%", "Chocolate Chip 400ml"
-}
-
-/** Row for "Spin Rewards" sheet */
-export function buildSpinResultRow(data: {
-  orderId: string;
-  customerName: string;
-  gift: string;
-}): Record<string, string> {
-  return {
-    "Order ID": data.orderId,
-    "Customer Name": data.customerName,
-    Gift: data.gift,
-  };
 }
 
 export const SPIN_PRIZES: SpinPrize[] = [

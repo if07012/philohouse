@@ -12,12 +12,8 @@ import OrderSummary from "./components/OrderSummary";
 import type { OrderState, OrderItem, SizeOption, CookieProduct } from "./types";
 import {
   COOKIE_PRODUCTS,
-  GOOGLE_SHEET_ID,
   getSpinChances,
   SPIN_PRIZES,
-  buildSheetRow,
-  buildCookieDetailRows,
-  buildSpinResultRow,
   buildTelegramOrderMessage,
 } from "./data/cookies";
 import SpinWheel from "./components/SpinWheel";
@@ -287,67 +283,42 @@ function OrderFormContent() {
 
     let submittedSuccessfully = true;
     try {
-      if (GOOGLE_SHEET_ID) {
-        const sheetRow = buildSheetRow(orderData, {
-          eligibleForGift: willShowSpin ? "Ya" : "Tidak",
-          spinsUsed: 0,
-          spinCompleted: "Tidak",
-        });
-        const ordersRes = await fetch("/api/sheets/write", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            spreadsheetId: GOOGLE_SHEET_ID,
-            data: [sheetRow],
-            sheetName: "Orders",
-          }),
-        });
-        if (!ordersRes.ok) {
-          const err = await ordersRes.json().catch(() => ({}));
-          console.error("Google Sheet (Orders) write failed:", err);
-          alert("Order saved to WhatsApp, but failed to save to Google Sheet.");
-          submittedSuccessfully = false;
-        } else {
-          const cookieRows = buildCookieDetailRows({
-            orderId: orderData.orderId,
-            customer: { name: orderData.customer.name },
-            items: orderData.items,
+      const ordersRes = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderData,
+          spin: {
+            eligibleForGift: willShowSpin ? "Ya" : "Tidak",
+            spinsUsed: 0,
+            spinCompleted: "Tidak",
+          },
+        }),
+      });
+      if (!ordersRes.ok) {
+        const err = await ordersRes.json().catch(() => ({}));
+        console.error("Order save failed:", err);
+        alert("Order saved to WhatsApp, but failed to save to the database.");
+        submittedSuccessfully = false;
+      } else if (!willShowSpin) {
+        try {
+          const telegramMessage = buildTelegramOrderMessage({
+            ...orderData,
+            gifts: giftsWon.length > 0 ? giftsWon : undefined,
           });
-          const detailsRes = await fetch("/api/sheets/write", {
+          await fetch("/api/telegram/send", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              spreadsheetId: GOOGLE_SHEET_ID,
-              data: cookieRows,
-              sheetName: "Cookie Details",
-            }),
+            body: JSON.stringify({ message: telegramMessage }),
           });
-          if (!detailsRes.ok) {
-            const err = await detailsRes.json().catch(() => ({}));
-            console.error("Google Sheet (Cookie Details) write failed:", err);
-          } else {
-            if (!willShowSpin) {
-              try {
-                const telegramMessage = buildTelegramOrderMessage({
-                  ...orderData,
-                  gifts: giftsWon.length > 0 ? giftsWon : undefined,
-                });
-                await fetch("/api/telegram/send", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ message: telegramMessage }),
-                });
-              } catch (telegramErr) {
-                console.error("Failed to send Telegram notification:", telegramErr);
-              }
-              window.location.href = (`/order/thanks?orderId=${orderState.orderId}`);
-            }
-          }
+        } catch (telegramErr) {
+          console.error("Failed to send Telegram notification:", telegramErr);
         }
+        window.location.href = (`/order/thanks?orderId=${orderState.orderId}`);
       }
     } catch (err) {
-      console.error("Error saving to Google Sheet:", err);
-      alert("Order saved to WhatsApp, but failed to save to Google Sheet.");
+      console.error("Error saving order:", err);
+      alert("Order saved to WhatsApp, but failed to save to the database.");
       submittedSuccessfully = false;
     } finally {
       setIsSubmitting(false);
@@ -660,25 +631,18 @@ function OrderFormContent() {
               if (prize.label !== "Try Again") {
                 setGiftsWon((prev) => [...prev, prize.label]);
 
-                if (GOOGLE_SHEET_ID) {
-                  try {
-                    const row = buildSpinResultRow({
+                try {
+                  await fetch(`/api/orders/${encodeURIComponent(spinOrderInfo.orderId)}/spin-reward`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
                       orderId: spinOrderInfo.orderId,
                       customerName: spinOrderInfo.customerName,
                       gift: prize.label,
-                    });
-                    await fetch("/api/sheets/write", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        spreadsheetId: GOOGLE_SHEET_ID,
-                        data: [row],
-                        sheetName: "Spin Rewards",
-                      }),
-                    });
-                  } catch (err) {
-                    console.error("Failed to save spin reward:", err);
-                  }
+                    }),
+                  });
+                } catch (err) {
+                  console.error("Failed to save spin reward:", err);
                 }
               }
             }}
@@ -686,7 +650,7 @@ function OrderFormContent() {
               setShowSpinWheel(false);
               setIsSubmitting(true);
               // Update order spin status: spinsUsed and spinCompleted
-              if (spinOrderInfo && GOOGLE_SHEET_ID) {
+              if (spinOrderInfo) {
                 const spinsUsed = spinOrderInfo.initialChances - spinsRemaining;
                 const spinCompleted = spinsUsed > 0 ? "Ya" : "Skipped";
                 try {

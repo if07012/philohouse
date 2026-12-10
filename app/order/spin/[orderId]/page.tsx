@@ -5,10 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import SpinWheel from "../../components/SpinWheel";
 import {
-  GOOGLE_SHEET_ID,
   getSpinChances,
   SPIN_PRIZES,
-  buildSpinResultRow,
   buildTelegramOrderMessage,
 } from "../../data/cookies";
 
@@ -145,25 +143,18 @@ export default function OrderSpinPage() {
           if (prize.label !== "Try Again") {
             setSpinsRemaining((prev) => prev - 1);
             setGiftsWon((prev) => [...prev, prize.label]);
-            if (GOOGLE_SHEET_ID) {
-              try {
-                const row = buildSpinResultRow({
+            try {
+              await fetch(`/api/orders/${encodeURIComponent(orderId)}/spin-reward`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
                   orderId,
                   customerName: order["Customer Name"],
                   gift: prize.label,
-                });
-                await fetch("/api/sheets/write", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    spreadsheetId: GOOGLE_SHEET_ID,
-                    data: [row],
-                    sheetName: "Spin Rewards",
-                  }),
-                });
-              } catch (err) {
-                console.error("Failed to save spin reward:", err);
-              }
+                }),
+              });
+            } catch (err) {
+              console.error("Failed to save spin reward:", err);
             }
           }
         }}
@@ -174,16 +165,14 @@ export default function OrderSpinPage() {
           const usedAfterClose = totalChances - spinsRemaining;
           const spinCompleted = spinsRemaining === 0 ? "Ya" : "Skipped";
 
-          if (GOOGLE_SHEET_ID) {
-            try {
-              await fetch(`/api/orders/${orderId}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ spinsUsed: usedAfterClose, spinCompleted }),
-              });
-            } catch (err) {
-              console.error("Failed to update spin status:", err);
-            }
+          try {
+            await fetch(`/api/orders/${orderId}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ spinsUsed: usedAfterClose, spinCompleted }),
+            });
+          } catch (err) {
+            console.error("Failed to update spin status:", err);
           }
 
           if (spinsRemaining === 0) {
