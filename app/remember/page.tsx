@@ -74,6 +74,8 @@ const ayahMemoryCache = new Map<string, AyahApiData>();
 const ayahWordsMemoryCache = new Map<string, string[]>();
 /** Wrong answers are held this long so the user can see the mistakes before the reset */
 const WRONG_RESET_MS = 10_000;
+/** Correct answers are held this long (with a message) before the next repetition resets */
+const SUCCESS_RESET_MS = 2_000;
 const shuffleWords = <T,>(items: T[]): T[] => {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i -= 1) {
@@ -85,6 +87,24 @@ const shuffleWords = <T,>(items: T[]): T[] => {
 
 function getAlafasyAudioUrl(globalAyahNumber: number) {
   return `${QURAN_AUDIO_ALAFASY_BASE}/${globalAyahNumber}.mp3`;
+}
+
+function formatDuration(ms: number) {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+}
+
+function SuccessToast({ message }: { message: string }) {
+  return (
+    <div
+      role="status"
+      className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-green-600 px-4 py-2 text-center text-sm font-semibold text-white shadow-lg"
+    >
+      {message}
+    </div>
+  );
 }
 
 type AyahApiData = {
@@ -110,6 +130,10 @@ type ScrambleAyahState = {
   tokens: WordToken[];
   slot: WordToken[];
   isCorrect: boolean;
+  /** Correct submissions so far; the test counts as done once this reaches the repeat target */
+  successCount: number;
+  /** Correct answer held briefly with a message before the repetition resets */
+  successFlash: boolean;
   /** Wrong answer held so the user can see the mistakes before the reset */
   wrong: boolean;
   mismatchIndices: number[];
@@ -180,11 +204,16 @@ export default function RememberPage() {
   const questionAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [mode, setMode] = useState<'question' | 'scramble' | 'order'>('question');
+  /** Correct repetitions required before an ayah (or its order test) counts as done */
+  const [repeatCount, setRepeatCount] = useState(3);
+  const successTarget = Math.max(1, repeatCount);
   const [scrambleSurahId, setScrambleSurahId] = useState<number>(SURAH_OPTIONS[0].id);
   const [scrambleAyahIndex, setScrambleAyahIndex] = useState<number>(0);
   const [scrambleAyahs, setScrambleAyahs] = useState<Record<number, ScrambleAyahState>>({});
   const scrambleTelegramRef = useRef(false);
   const wrongResetTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  /** Correct-but-not-done answers hold briefly with a message before the next repetition */
+  const successResetTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   /** Bumped on every submit (right or wrong) so the ayah audio plays once per attempt */
   const [audioPlayKey, setAudioPlayKey] = useState(0);
 
@@ -199,6 +228,85 @@ export default function RememberPage() {
   const [orderAttempts, setOrderAttempts] = useState(0);
   /** Wrong attempts per ayah number, so the result can show which ayahs are commonly misplaced */
   const [orderPositionErrors, setOrderPositionErrors] = useState<Record<number, number>>({});
+
+  /** Exercise clock: runs only while the tab is visible; freezes when the run completes */
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [runActive, setRunActive] = useState(false);
+  const elapsedRef = useRef(0);
+  const perAyahRef = useRef<Record<string, number>>({});
+  const lastTickRef = useRef<number | null>(null);
+  /** What the current tick is timing: "Ayah 3", "Urutan 1–3", "Q2" */
+  const currentKeyRef = useRef<string | null>(null);
+  const runActiveRef = useRef(false);
+
+  /** Move the wall-clock delta since the last tick into the totals */
+  const flushClock = () => {
+    if (!runActiveRef.current) return;
+    const nowMs = Date.now();
+    // Time spent on another tab does not count toward the exercise.
+    if (document.hidden) {
+      lastTickRef.current = nowMs;
+      return;
+    }
+    const last = lastTickRef.current;
+    lastTickRef.current = nowMs;
+    if (last === null) return;
+    const delta = Math.max(0, nowMs - last);
+    if (!delta) return;
+    elapsedRef.current += delta;
+    const key = currentKeyRef.current;
+    if (key) perAyahRef.current[key] = (perAyahRef.current[key] ?? 0) + delta;
+    setElapsedMs(elapsedRef.current);
+  };
+
+  useEffect(() => {
+    if (!runActive) return;
+    const id = setInterval(flushClock, 1000);
+    const onVisibility = () => {
+      if (document.hidden) {
+        flushClock();
+        lastTickRef.current = null;
+      } else {
+        lastTickRef.current = Date.now();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [runActive]);
+
+  const startRun = () => {
+    elapsedRef.current = 0;
+    perAyahRef.current = {};
+    lastTickRef.current = Date.now();
+    runActiveRef.current = true;
+    setElapsedMs(0);
+    setRunActive(true);
+  };
+  const endRun = () => {
+    flushClock();
+    runActiveRef.current = false;
+    lastTickRef.current = null;
+    setRunActive(false);
+  };
+  /** Duration at fire time, read from refs so effects do not re-run each tick */
+  const elapsedMsNow = () => {
+    flushClock();
+    return elapsedRef.current;
+  };
+  /** Close out the current ayah's timer and start timing a new one */
+  const markKey = (key: string) => {
+    if (!runActiveRef.current) return;
+    flushClock();
+    currentKeyRef.current = key;
+  };
+  /** Per-ayah timings for one test, as report lines */
+  const perAyahLines = (prefix: string) =>
+    Object.entries(perAyahRef.current)
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, ms]) => `- ${key}: ${formatDuration(ms)}`);
 
   const scrambleSurah = useMemo(
     () => SURAH_OPTIONS.find((item) => item.id === scrambleSurahId) ?? SURAH_OPTIONS[0],
@@ -494,6 +602,7 @@ export default function RememberPage() {
     setGenerationError(null);
     setTelegramError(null);
     setHasSentTelegramResult(false);
+    startRun();
 
     const pool = items.flatMap((item) =>
       Array.from({ length: item.endAyah - item.startAyah + 1 }, (_, index) => ({
@@ -640,7 +749,7 @@ export default function RememberPage() {
     uid: string,
     target: number | 'bank'
   ): ScrambleAyahState {
-    if (entry.isCorrect) return entry;
+    if (entry.isCorrect || entry.successFlash) return entry;
     const slot = [...entry.slot];
     const fromIndex = slot.findIndex((token) => token.uid === uid);
     const token = fromIndex >= 0 ? slot[fromIndex] : entry.tokens.find((item) => item.uid === uid);
@@ -691,6 +800,8 @@ export default function RememberPage() {
       tokens,
       slot: [],
       isCorrect: false,
+      successCount: 0,
+      successFlash: false,
       wrong: false,
       mismatchIndices: [],
     };
@@ -703,6 +814,8 @@ export default function RememberPage() {
     tokens: [],
     slot: [],
     isCorrect: false,
+    successCount: 0,
+    successFlash: false,
     wrong: false,
     mismatchIndices: [],
   });
@@ -748,7 +861,7 @@ export default function RememberPage() {
     delete wrongResetTimers.current[ayah];
     setScrambleAyahs((prev) => {
       const entry = prev[ayah];
-      if (!entry || entry.isCorrect) return prev;
+      if (!entry || entry.isCorrect || entry.successFlash) return prev;
       const token = entry.tokens.find((item) => item.uid === uid);
       if (!token || entry.slot.some((item) => item.uid === uid)) return prev;
       const slot = [...entry.slot];
@@ -777,7 +890,7 @@ export default function RememberPage() {
   function moveTokenWithinSlot(ayah: number, uid: string, insertAt: number | null) {
     setScrambleAyahs((prev) => {
       const entry = prev[ayah];
-      if (!entry || entry.isCorrect) return prev;
+      if (!entry || entry.isCorrect || entry.successFlash) return prev;
       const fromIndex = entry.slot.findIndex((item) => item.uid === uid);
       if (fromIndex === -1) return prev;
 
@@ -804,7 +917,7 @@ export default function RememberPage() {
   function moveTokenToBank(ayah: number, uid: string) {
     setScrambleAyahs((prev) => {
       const entry = prev[ayah];
-      if (!entry || entry.isCorrect) return prev;
+      if (!entry || entry.isCorrect || entry.successFlash) return prev;
       if (!entry.slot.some((item) => item.uid === uid)) return prev;
       return {
         ...prev,
@@ -860,7 +973,7 @@ export default function RememberPage() {
 
   function submitScrambleAyah(ayah: number) {
     const entry = scrambleAyahs[ayah];
-    if (!entry || entry.isCorrect || entry.wrong || entry.loading || entry.error) return;
+    if (!entry || entry.isCorrect || entry.wrong || entry.successFlash || entry.loading || entry.error) return;
     if (entry.slot.length !== entry.solution.length) return;
 
     const result = checkEntry(entry);
@@ -868,10 +981,30 @@ export default function RememberPage() {
     delete wrongResetTimers.current[ayah];
 
     if (result.isCorrect) {
-      setScrambleAyahs((prev) => ({
-        ...prev,
-        [ayah]: { ...entry, isCorrect: true, wrong: false, mismatchIndices: [] },
-      }));
+      const successCount = entry.successCount + 1;
+      if (successCount >= successTarget) {
+        setScrambleAyahs((prev) => ({
+          ...prev,
+          [ayah]: { ...entry, isCorrect: true, successCount, successFlash: false, wrong: false, mismatchIndices: [] },
+        }));
+      } else {
+        // Hold the answer so the user sees it was right, then start the next repetition.
+        setScrambleAyahs((prev) => ({
+          ...prev,
+          [ayah]: { ...entry, successCount, successFlash: true, wrong: false, mismatchIndices: [] },
+        }));
+        successResetTimers.current[ayah] = setTimeout(() => {
+          delete successResetTimers.current[ayah];
+          setScrambleAyahs((current) => {
+            const currentEntry = current[ayah];
+            if (!currentEntry || !currentEntry.successFlash) return current;
+            return {
+              ...current,
+              [ayah]: { ...buildScrambleState(currentEntry.solution), successCount: currentEntry.successCount },
+            };
+          });
+        }, SUCCESS_RESET_MS);
+      }
     } else {
       // Hold the wrong order so the user sees which positions are off, then reset it.
       wrongResetTimers.current[ayah] = setTimeout(() => {
@@ -897,7 +1030,7 @@ export default function RememberPage() {
 
   function submitOrderRange() {
     const entry = orderEntry;
-    if (!entry || entry.isCorrect || entry.wrong || entry.loading || entry.error) return;
+    if (!entry || entry.isCorrect || entry.wrong || entry.successFlash || entry.loading || entry.error) return;
     if (entry.slot.length !== entry.solution.length) return;
 
     const result = checkEntry(entry);
@@ -905,11 +1038,27 @@ export default function RememberPage() {
     orderResetTimer.current = null;
 
     if (result.isCorrect) {
-      setOrderEntry({ ...entry, isCorrect: true, wrong: false, mismatchIndices: [] });
-      sendOrderResultToTelegram(orderAttempts + 1);
+      const successCount = entry.successCount + 1;
+      if (successCount >= successTarget) {
+        endRun();
+        setOrderEntry({ ...entry, isCorrect: true, successCount, successFlash: false, wrong: false, mismatchIndices: [] });
+        sendOrderResultToTelegram(orderAttempts + 1, elapsedMsNow());
+      } else {
+        // Hold the answer so the user sees it was right, then start the next repetition.
+        setOrderEntry({ ...entry, successCount, successFlash: true, wrong: false, mismatchIndices: [] });
+        orderResetTimer.current = setTimeout(() => {
+          orderResetTimer.current = null;
+          setOrderEntry((current) =>
+            current && current.successFlash
+              ? { ...buildScrambleState(current.solution, 'a'), successCount: current.successCount }
+              : current
+          );
+        }, SUCCESS_RESET_MS);
+      }
     } else {
       const firstAyah = Math.min(orderStartAyah, orderEndAyah);
       setOrderAttempts((prev) => prev + 1);
+      // Order test punishes mistakes: each wrong attempt costs one earned success.
       setOrderPositionErrors((prev) => {
         const next = { ...prev };
         for (const index of result.mismatchIndices) {
@@ -926,7 +1075,12 @@ export default function RememberPage() {
             : current
         );
       }, WRONG_RESET_MS);
-      setOrderEntry({ ...entry, wrong: true, mismatchIndices: result.mismatchIndices });
+      setOrderEntry({
+        ...entry,
+        successCount: Math.max(0, entry.successCount - 1),
+        wrong: true,
+        mismatchIndices: result.mismatchIndices,
+      });
       sendOrderWrongToTelegram(entry, result.mismatchIndices);
     }
 
@@ -935,12 +1089,15 @@ export default function RememberPage() {
   }
 
   function resetOrderRange(surahId: number, startAyah?: number, endAyah?: number) {
+    clearTimeout(orderResetTimer.current ?? undefined);
+    orderResetTimer.current = null;
     setOrderSurahId(surahId);
     if (startAyah !== undefined) setOrderStartAyah(startAyah);
     if (endAyah !== undefined) setOrderEndAyah(endAyah);
     orderTelegramRef.current = false;
     setOrderAttempts(0);
     setOrderPositionErrors({});
+    startRun();
   }
 
   function sendOrderWrongToTelegram(entry: ScrambleAyahState, mismatchIndices: number[]) {
@@ -970,7 +1127,7 @@ export default function RememberPage() {
     }).catch(() => {});
   }
 
-  function sendOrderResultToTelegram(attempts: number) {
+  function sendOrderResultToTelegram(attempts: number, elapsed: number) {
     if (orderTelegramRef.current) return;
     orderTelegramRef.current = true;
 
@@ -988,6 +1145,10 @@ export default function RememberPage() {
       `Ayahs: <b>${to - from + 1}</b>`,
       `Attempts: <b>${attempts}</b>`,
       `Result: <b>Correct</b>`,
+      `Duration: <b>${formatDuration(elapsed)}</b>`,
+      ...(perAyahLines('Urutan ').length
+        ? ['', '<b>Time on this range</b>', ...perAyahLines('Urutan ')]
+        : []),
       ...(wrongAyahs.length ? ['', '<b>Ayahs misplaced in wrong attempts</b>', ...wrongAyahs] : []),
     ].join('\n');
 
@@ -1017,6 +1178,7 @@ export default function RememberPage() {
   }
 
   function moveOrderToken(uid: string, target: number | 'bank') {
+    if (orderEntry?.isCorrect || orderEntry?.successFlash) return;
     clearTimeout(orderResetTimer.current ?? undefined);
     orderResetTimer.current = null;
     setOrderEntry((current) => (current ? withTokenMoved(current, uid, target) : current));
@@ -1056,10 +1218,13 @@ export default function RememberPage() {
   function resetScrambleRun(surahId: number) {
     Object.values(wrongResetTimers.current).forEach((timer) => clearTimeout(timer));
     wrongResetTimers.current = {};
+    Object.values(successResetTimers.current).forEach((timer) => clearTimeout(timer));
+    successResetTimers.current = {};
     setScrambleSurahId(surahId);
     setScrambleAyahIndex(0);
     setScrambleAyahs({});
     scrambleTelegramRef.current = false;
+    startRun();
   }
 
   useEffect(() => {
@@ -1069,11 +1234,26 @@ export default function RememberPage() {
   }, [mode, scrambleSurahId, scrambleAyah]);
 
   useEffect(() => {
-    const timers = wrongResetTimers.current;
+    const wrongTimers = wrongResetTimers.current;
+    const successTimers = successResetTimers.current;
     return () => {
-      Object.values(timers).forEach((timer) => clearTimeout(timer));
+      Object.values(wrongTimers).forEach((timer) => clearTimeout(timer));
+      Object.values(successTimers).forEach((timer) => clearTimeout(timer));
     };
   }, []);
+
+  useEffect(() => {
+    if (mode !== 'scramble') return;
+    if (scrambleAyahs[scrambleAyah]?.isCorrect) return;
+    markKey(`Ayah ${scrambleAyah}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, scrambleSurahId, scrambleAyah]);
+
+  useEffect(() => {
+    if (mode !== 'order') return;
+    markKey(`Urutan ${Math.min(orderStartAyah, orderEndAyah)}–${Math.max(orderStartAyah, orderEndAyah)}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, orderSurahId, orderStartAyah, orderEndAyah]);
 
   useEffect(() => {
     if (mode !== 'scramble') return;
@@ -1081,7 +1261,9 @@ export default function RememberPage() {
     const allCorrect = Array.from({ length: total }, (_, idx) => scrambleAyahs[idx + 1]?.isCorrect === true).every(Boolean);
     if (!allCorrect || scrambleTelegramRef.current) return;
 
+    endRun();
     scrambleTelegramRef.current = true;
+    const perAyah = perAyahLines('Ayah ');
     const message = [
       '<b>Remember Surah Scramble Result</b>',
       '',
@@ -1089,6 +1271,8 @@ export default function RememberPage() {
       `Total Question: <b>${total}</b>`,
       `Correct: <b>${total}</b>`,
       `Failed: <b>0</b>`,
+      `Duration: <b>${formatDuration(elapsedMsNow())}</b>`,
+      ...(perAyah.length ? ['', '<b>Time per ayah</b>', ...perAyah] : []),
     ].join('\n');
 
     void fetch('/api/telegram/send', {
@@ -1096,7 +1280,14 @@ export default function RememberPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message }),
     }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, scrambleAyahs, scrambleSurah]);
+
+  useEffect(() => {
+    if (mode !== 'question' || !activeQuestion) return;
+    markKey(`Q${currentQuestionIndex + 1}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, activeQuestion?.id, currentQuestionIndex]);
 
   function buildResultSummary(questions: typeof generatedQuestions) {
     const total = questions.length;
@@ -1130,12 +1321,15 @@ export default function RememberPage() {
     if (hasSentTelegramResultRef.current) return;
 
     const result = buildResultSummary(questions);
+    const perQuestion = perAyahLines('Q');
     const message = [
       '<b>Remember Ayah Quiz Result</b>',
       '',
       `Total Question: <b>${result.total}</b>`,
       `Correct: <b>${result.correct}</b>`,
       `Failed: <b>${result.failed}</b>`,
+      `Duration: <b>${formatDuration(elapsedMsNow())}</b>`,
+      ...(perQuestion.length ? ['', '<b>Time per question</b>', ...perQuestion] : []),
       buildSelectedRangesText(),
       buildFailedAyahsText(questions),
     ].join('\n');
@@ -1173,6 +1367,7 @@ export default function RememberPage() {
         question.id === questionId ? { ...question, isRevealed: true } : question
       );
       if (isFinalQuestion && !hasSentTelegramResultRef.current) {
+        endRun();
         void sendResultToTelegram(next);
       }
       return next;
@@ -1192,8 +1387,17 @@ export default function RememberPage() {
   const isLastQuestion =
     generatedQuestions.length === 0 || currentQuestionIndex === generatedQuestions.length - 1;
 
+  /** One toast for any repetition success, whichever test is running */
+  const flashMessage =
+    mode === 'scramble' && scrambleEntry?.successFlash
+      ? `Correct! Success ${scrambleEntry.successCount} / ${successTarget}`
+      : mode === 'order' && orderEntry?.successFlash
+        ? `Correct! Success ${orderEntry.successCount} / ${successTarget}`
+        : '';
+
   return (
     <main className="min-h-screen bg-[#f8f5ef] px-4 py-8 md:px-8">
+      {flashMessage ? <SuccessToast message={flashMessage} /> : null}
       <section className="mx-auto w-full max-w-4xl space-y-6 rounded-2xl bg-white p-6 shadow-sm md:p-8">
         <header className="space-y-2">
           <h1 className="text-2xl font-bold text-[#2e4f4f] md:text-3xl">
@@ -1202,6 +1406,11 @@ export default function RememberPage() {
           <p className="text-sm text-gray-600 md:text-base">
             Pick surah and ayah, then save your memorization progress.
           </p>
+          {elapsedMs > 0 || runActive ? (
+            <p className="text-sm text-gray-500">
+              {runActive ? 'Elapsed' : 'Finished in'}: <strong>{formatDuration(elapsedMs)}</strong>
+            </p>
+          ) : null}
         </header>
 
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Test mode">
@@ -1215,7 +1424,10 @@ export default function RememberPage() {
               type="button"
               role="tab"
               aria-selected={mode === option.id}
-              onClick={() => setMode(option.id)}
+              onClick={() => {
+                setMode(option.id);
+                startRun();
+              }}
               className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
                 mode === option.id
                   ? 'bg-[#4a8c88] text-white'
@@ -1226,6 +1438,19 @@ export default function RememberPage() {
             </button>
           ))}
         </div>
+
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+          <span>Repeat until correct</span>
+          <input
+            type="number"
+            min={1}
+            max={20}
+            value={repeatCount}
+            onChange={(event) => setRepeatCount(Number(event.target.value) || 1)}
+            className="w-20 rounded-lg border border-gray-300 px-3 py-1 outline-none focus:border-[#4a8c88]"
+          />
+          <span className="text-xs text-gray-500">x — an ayah counts only after this many right answers.</span>
+        </label>
 
         {mode === 'order' ? (
           <section className="space-y-4">
@@ -1253,7 +1478,10 @@ export default function RememberPage() {
                 <span className="block text-sm font-medium text-gray-700">Start Ayah</span>
                 <select
                   value={orderStartAyah}
-                  onChange={(event) => setOrderStartAyah(Number(event.target.value))}
+                  onChange={(event) => {
+                    setOrderStartAyah(Number(event.target.value));
+                    startRun();
+                  }}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-[#4a8c88]"
                 >
                   {orderAyahOptions.map((ayah) => (
@@ -1267,7 +1495,10 @@ export default function RememberPage() {
                 <span className="block text-sm font-medium text-gray-700">End Ayah</span>
                 <select
                   value={orderEndAyah}
-                  onChange={(event) => setOrderEndAyah(Number(event.target.value))}
+                  onChange={(event) => {
+                    setOrderEndAyah(Number(event.target.value));
+                    startRun();
+                  }}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-[#4a8c88]"
                 >
                   {orderAyahOptions.map((ayah) => (
@@ -1324,14 +1555,17 @@ export default function RememberPage() {
                             if (uid && uid !== token.uid) moveOrderToken(uid, index);
                           }}
                           onClick={() => moveOrderToken(token.uid, 'bank')}
-                          className={`cursor-grab rounded-md border p-2 active:cursor-grabbing ${
-                            orderEntry.isCorrect
+                          className={`flex cursor-grab items-start gap-2 rounded-md border p-2 active:cursor-grabbing ${
+                            orderEntry.isCorrect || orderEntry.successFlash
                               ? 'border-green-500 bg-green-50'
                               : orderEntry.mismatchIndices.includes(index)
                                 ? 'border-red-500 bg-red-50'
                                 : 'border-gray-300 bg-white hover:border-[#4a8c88]'
                           }`}
                         >
+                          <span className="mt-1 min-w-5 rounded bg-gray-100 px-1 text-center text-xs font-semibold text-gray-600">
+                            {index + 1}
+                          </span>
                           <p
                             dir="rtl"
                             className="font-quran-indopak text-xl leading-[2.2] whitespace-pre-line text-gray-900 sm:text-2xl"
@@ -1344,7 +1578,7 @@ export default function RememberPage() {
                   )}
                 </div>
 
-                {!orderEntry.isCorrect && !orderEntry.wrong && bankOf(orderEntry).length > 0 && (
+                {!orderEntry.isCorrect && !orderEntry.successFlash && !orderEntry.wrong && bankOf(orderEntry).length > 0 && (
                   <div
                     className="space-y-2"
                     onDragOver={(event) => event.preventDefault()}
@@ -1378,7 +1612,9 @@ export default function RememberPage() {
                 )}
 
                 {orderEntry.isCorrect ? (
-                  <p className="text-xs text-green-700">Correct. The ayahs are in order.</p>
+                  <p className="text-xs text-green-700">
+                    Correct {successTarget}x. The ayahs are in order.
+                  </p>
                 ) : orderEntry.wrong ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <p className="text-xs text-red-700">
@@ -1395,7 +1631,8 @@ export default function RememberPage() {
                   </div>
                 ) : (
                   <p className="text-xs text-gray-500">
-                    {orderEntry.slot.length} / {orderEntry.solution.length} ayahs placed
+                    {orderEntry.slot.length} / {orderEntry.solution.length} ayahs placed — success{' '}
+                    {orderEntry.successCount} / {successTarget} (a wrong try costs one)
                   </p>
                 )}
 
@@ -1412,6 +1649,7 @@ export default function RememberPage() {
                     onClick={submitOrderRange}
                     disabled={
                       orderEntry.isCorrect ||
+                      orderEntry.successFlash ||
                       orderEntry.wrong ||
                       orderEntry.slot.length !== orderEntry.solution.length
                     }
@@ -1444,8 +1682,13 @@ export default function RememberPage() {
                 <p>
                   Ayah <strong>{scrambleAyah}</strong> of <strong>{scrambleSurah.totalAyah}</strong>
                 </p>
+                {scrambleEntry && !scrambleEntry.loading ? (
+                  <p className="text-xs text-gray-600">
+                    Success <strong>{scrambleEntry.successCount}</strong> / {successTarget}
+                  </p>
+                ) : null}
                 <p className="text-xs text-gray-500">
-                  Next unlocks after you order this ayah correctly.
+                  Next unlocks after you get this ayah right {successTarget}x.
                 </p>
               </div>
             </div>
@@ -1460,15 +1703,25 @@ export default function RememberPage() {
               </p>
             ) : scrambleEntry ? (
               <div className="space-y-4 rounded-lg border border-gray-200 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-gray-500">
+                    Ayah {scrambleAyah} — {scrambleSurah.name}
+                  </span>
+                  {scrambleEntry.slot.length > 0 ? (
+                    <span className="text-xs text-gray-400">
+                      {scrambleEntry.slot.length} / {scrambleEntry.solution.length}
+                    </span>
+                  ) : null}
+                </div>
                 <div
                   className="min-h-[88px] rounded-md border border-gray-200 bg-gray-50 p-3"
                   onDragOver={(event) => {
-                    if (!scrambleEntry.isCorrect) event.preventDefault();
+                    if (!scrambleEntry.isCorrect && !scrambleEntry.successFlash) event.preventDefault();
                   }}
                   onDrop={(event) => {
                     event.preventDefault();
                     const uid = event.dataTransfer.getData('text/plain');
-                    if (!uid || scrambleEntry.isCorrect) return;
+                    if (!uid || scrambleEntry.isCorrect || scrambleEntry.successFlash) return;
                     const inSlot = scrambleEntry.slot.some((token) => token.uid === uid);
                     if (inSlot) dropScrambleToken(scrambleAyah, uid, 'reorder', scrambleEntry.slot.length);
                     else dropScrambleToken(scrambleAyah, uid, 'slot');
@@ -1484,19 +1737,19 @@ export default function RememberPage() {
                         <button
                           key={token.uid}
                           type="button"
-                          draggable={!scrambleEntry.isCorrect}
+                          draggable={!scrambleEntry.isCorrect && !scrambleEntry.successFlash}
                           onDragStart={(event) => {
                             event.dataTransfer.setData('text/plain', token.uid);
                             event.dataTransfer.effectAllowed = 'move';
                           }}
                           onDragOver={(event) => {
-                            if (!scrambleEntry.isCorrect) event.preventDefault();
+                            if (!scrambleEntry.isCorrect && !scrambleEntry.successFlash) event.preventDefault();
                           }}
                           onDrop={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
                             const uid = event.dataTransfer.getData('text/plain');
-                            if (!uid || scrambleEntry.isCorrect || uid === token.uid) return;
+                            if (!uid || scrambleEntry.isCorrect || scrambleEntry.successFlash || uid === token.uid) return;
                             const fromSlot = scrambleEntry.slot.some((item) => item.uid === uid);
                             if (fromSlot) dropScrambleToken(scrambleAyah, uid, 'reorder', index);
                             else dropScrambleToken(scrambleAyah, uid, 'slot', index);
@@ -1505,10 +1758,10 @@ export default function RememberPage() {
                             moveTokenToBank(scrambleAyah, token.uid);
                             playCurrentScrambleAyah();
                           }}
-                          disabled={scrambleEntry.isCorrect}
+                          disabled={scrambleEntry.isCorrect || scrambleEntry.successFlash}
                           aria-label={`Remove word ${index + 1}`}
                           className={`cursor-grab rounded-md border px-3 py-1 font-quran-indopak text-2xl leading-[2] active:cursor-grabbing ${
-                            scrambleEntry.isCorrect
+                            scrambleEntry.isCorrect || scrambleEntry.successFlash
                               ? 'border-green-500 bg-green-50'
                               : scrambleEntry.mismatchIndices.includes(index)
                                 ? 'border-red-500 bg-red-50'
@@ -1522,7 +1775,7 @@ export default function RememberPage() {
                   )}
                 </div>
 
-                {!scrambleEntry.isCorrect && !scrambleEntry.wrong && bankOf(scrambleEntry).length > 0 && (
+                {!scrambleEntry.isCorrect && !scrambleEntry.successFlash && !scrambleEntry.wrong && bankOf(scrambleEntry).length > 0 && (
                   <div
                     className="flex flex-wrap gap-2"
                     dir="rtl"
@@ -1559,7 +1812,7 @@ export default function RememberPage() {
 
                 {scrambleEntry.isCorrect ? (
                   <p className="text-xs text-green-700">
-                    Correct. This ayah matches the source order.
+                    Correct {successTarget}x. This ayah is done.
                   </p>
                 ) : scrambleEntry.wrong ? (
                   <div className="flex flex-wrap items-center gap-3">
@@ -1606,6 +1859,7 @@ export default function RememberPage() {
                       onClick={() => submitScrambleAyah(scrambleAyah)}
                       disabled={
                         scrambleEntry.isCorrect ||
+                        scrambleEntry.successFlash ||
                         scrambleEntry.wrong ||
                         scrambleEntry.slot.length !== scrambleEntry.solution.length
                       }
