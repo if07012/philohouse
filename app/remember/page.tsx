@@ -860,6 +860,41 @@ export default function RememberPage() {
     }
   }
 
+  /** Auto-check: once a batch's ayahs are all placed, show mistakes and hold the next batch back */
+  useEffect(() => {
+    if (mode !== 'order') return;
+    setOrderEntry((current) => {
+      if (
+        !current ||
+        current.loading ||
+        current.error ||
+        current.isCorrect ||
+        current.wrong ||
+        current.mismatchIndices.length > 0
+      ) {
+        return current;
+      }
+      const placed = new Set(current.slot.map((token) => token.uid));
+      const unplaced = current.tokens.filter((token) => !placed.has(token.uid));
+      if (!unplaced.length) return current;
+      const chunkOf = (uid: string) => Math.floor(Number(uid.split('-')[1]) / ORDER_BANK_PAGE_SIZE);
+      const frontier = Math.min(...unplaced.map((token) => chunkOf(token.uid)));
+      // Only the batches fully placed before the still-open one are checkable.
+      if (frontier === 0) return current;
+      const mismatches: number[] = [];
+      for (let chunk = 0; chunk < frontier; chunk += 1) {
+        const start = chunk * ORDER_BANK_PAGE_SIZE;
+        const end = Math.min(start + ORDER_BANK_PAGE_SIZE, current.solution.length);
+        for (let index = start; index < end; index += 1) {
+          if (current.slot[index]?.text !== current.solution[index]) mismatches.push(index);
+        }
+      }
+      if (!mismatches.length) return current;
+      return { ...current, mismatchIndices: mismatches };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, orderEntry?.slot, orderEntry?.mismatchIndices]);
+
   function moveTokenToSlot(ayah: number, uid: string, insertAt?: number) {
     clearTimeout(wrongResetTimers.current[ayah]);
     delete wrongResetTimers.current[ayah];
@@ -1404,7 +1439,13 @@ export default function RememberPage() {
   const orderChunkOf = (uid: string) => Math.floor(Number(uid.split('-')[1]) / ORDER_BANK_PAGE_SIZE);
   const orderChunk = orderBank.length ? Math.min(...orderBank.map((token) => orderChunkOf(token.uid))) : 0;
   const orderChunkCount = Math.ceil((orderEntry?.solution.length ?? 0) / ORDER_BANK_PAGE_SIZE);
-  const orderBankVisible = orderBank.filter((token) => orderChunkOf(token.uid) === orderChunk);
+  /** Auto-check flagged mistakes in a finished batch; blocks the next batch until fixed */
+  const orderBatchError =
+    !!orderEntry && !orderEntry.wrong && !orderEntry.isCorrect && orderEntry.mismatchIndices.length > 0;
+  const orderBankVisible =
+    !orderEntry || orderEntry.wrong || orderEntry.isCorrect || orderBatchError
+      ? []
+      : orderBank.filter((token) => orderChunkOf(token.uid) === orderChunk);
 
   return (
     <main className="min-h-screen bg-[#f8f5ef] px-4 py-8 md:px-8">
@@ -1565,8 +1606,7 @@ export default function RememberPage() {
                             const uid = event.dataTransfer.getData('text/plain');
                             if (uid && uid !== token.uid) moveOrderToken(uid, index);
                           }}
-                          onClick={() => moveOrderToken(token.uid, 'bank')}
-                          className={`flex cursor-grab items-start gap-2 rounded-md border p-2 active:cursor-grabbing ${
+                          onClick={() => moveOrderToken(token.uid, 'bank')}                          className={`flex cursor-grab items-start gap-2 rounded-md border p-2 active:cursor-grabbing ${
                             orderEntry.isCorrect || orderEntry.successFlash
                               ? 'border-green-500 bg-green-50'
                               : orderEntry.mismatchIndices.includes(index)
@@ -1584,7 +1624,7 @@ export default function RememberPage() {
                             >
                               {token.text}
                             </p>
-                            {orderEntry.wrong && orderEntry.mismatchIndices.includes(index) ? (
+                            {orderEntry.mismatchIndices.includes(index) ? (
                               <p className="mt-1 text-xs font-medium text-red-700" dir="ltr">
                                 Belongs at position {Number(token.uid.split('-')[1]) + 1} —{' '}
                                 {orderSurah.name} ayah{' '}
@@ -1632,10 +1672,17 @@ export default function RememberPage() {
                 )}
 
                 {orderChunk + 1 < orderChunkCount ? (
-                  <p className="text-xs text-gray-500">
-                    Batch {orderChunk + 1} of {orderChunkCount} — place these {orderBankVisible.length}{' '}
-                    to reveal the next {ORDER_BANK_PAGE_SIZE}.
-                  </p>
+                  orderBatchError ? (
+                    <p className="text-xs text-red-700">
+                      Check the ayahs in red before the next batch appears — drag the others in,
+                      then submit.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-gray-500">
+                      Batch {orderChunk + 1} of {orderChunkCount} — place these{' '}
+                      {orderBankVisible.length} to reveal the next {ORDER_BANK_PAGE_SIZE}.
+                    </p>
+                  )
                 ) : null}
 
                 {orderEntry.isCorrect ? (
