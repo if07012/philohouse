@@ -76,6 +76,8 @@ const ayahWordsMemoryCache = new Map<string, string[]>();
 const WRONG_RESET_MS = 10_000;
 /** Long enough to read which ayah each wrong slot should hold */
 const ORDER_WRONG_RESET_MS = 30_000;
+/** Ayah banks longer than this are shown a page at a time */
+const ORDER_BANK_PAGE_SIZE = 5;
 /** Correct answers are held this long (with a message) before the next repetition resets */
 const SUCCESS_RESET_MS = 2_000;
 const shuffleWords = <T,>(items: T[]): T[] => {
@@ -1397,6 +1399,13 @@ export default function RememberPage() {
         ? `Correct! Success ${orderEntry.successCount} / ${successTarget}`
         : '';
 
+  /** Order bank: only the first batch of 5 still-unplaced ayahs at a time, by range position */
+  const orderBank = orderEntry ? bankOf(orderEntry) : [];
+  const orderChunkOf = (uid: string) => Math.floor(Number(uid.split('-')[1]) / ORDER_BANK_PAGE_SIZE);
+  const orderChunk = orderBank.length ? Math.min(...orderBank.map((token) => orderChunkOf(token.uid))) : 0;
+  const orderChunkCount = Math.ceil((orderEntry?.solution.length ?? 0) / ORDER_BANK_PAGE_SIZE);
+  const orderBankVisible = orderBank.filter((token) => orderChunkOf(token.uid) === orderChunk);
+
   return (
     <main className="min-h-screen bg-[#f8f5ef] px-4 py-8 md:px-8">
       {flashMessage ? <SuccessToast message={flashMessage} /> : null}
@@ -1577,8 +1586,9 @@ export default function RememberPage() {
                             </p>
                             {orderEntry.wrong && orderEntry.mismatchIndices.includes(index) ? (
                               <p className="mt-1 text-xs font-medium text-red-700" dir="ltr">
-                                This ayah belongs at position{' '}
-                                {Number(token.uid.split('-')[1]) + 1}
+                                Belongs at position {Number(token.uid.split('-')[1]) + 1} —{' '}
+                                {orderSurah.name} ayah{' '}
+                                {Math.min(orderStartAyah, orderEndAyah) + Number(token.uid.split('-')[1])}
                               </p>
                             ) : null}
                           </div>
@@ -1588,7 +1598,7 @@ export default function RememberPage() {
                   )}
                 </div>
 
-                {!orderEntry.isCorrect && !orderEntry.successFlash && !orderEntry.wrong && bankOf(orderEntry).length > 0 && (
+                {!orderEntry.isCorrect && !orderEntry.successFlash && !orderEntry.wrong && orderBank.length > 0 && (
                   <div
                     className="space-y-2"
                     onDragOver={(event) => event.preventDefault()}
@@ -1598,7 +1608,7 @@ export default function RememberPage() {
                       if (uid) moveOrderToken(uid, 'bank');
                     }}
                   >
-                    {bankOf(orderEntry).map((token) => (
+                    {orderBankVisible.map((token) => (
                       <button
                         key={token.uid}
                         type="button"
@@ -1620,6 +1630,13 @@ export default function RememberPage() {
                     ))}
                   </div>
                 )}
+
+                {orderChunk + 1 < orderChunkCount ? (
+                  <p className="text-xs text-gray-500">
+                    Batch {orderChunk + 1} of {orderChunkCount} — place these {orderBankVisible.length}{' '}
+                    to reveal the next {ORDER_BANK_PAGE_SIZE}.
+                  </p>
+                ) : null}
 
                 {orderEntry.isCorrect ? (
                   <p className="text-xs text-green-700">
