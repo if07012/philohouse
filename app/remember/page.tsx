@@ -66,6 +66,7 @@ const SURAH_OPTIONS: SurahOption[] = [
 const STORAGE_KEY = 'remember-ayah-items-v1';
 const AYAH_CACHE_STORAGE_KEY = 'remember-ayah-api-cache-v1';
 const AYAH_WORDS_CACHE_STORAGE_KEY = 'remember-ayah-words-indopak-cache-v1';
+const AYAH_LATIN_CACHE_STORAGE_KEY = 'remember-ayah-latin-cache-v1';
 const AYAH_API_BASE_URL = 'https://api.alquran.cloud/v1/ayah';
 const AYAH_WORDS_API_BASE_URL = 'https://api.quran.com/api/v4/verses/by_key';
 /** Global ayah index (1–6236) for Mishary Alafasy audio on cdn.islamic.network */
@@ -121,6 +122,9 @@ type AyahApiData = {
   };
 };
 
+/** Latin transliteration per ayah key, cached like the words (null = endpoint has none) */
+type AyahLatinCacheRecord = Record<string, string | null>;
+
 type AyahCacheRecord = Record<string, AyahApiData>;
 type AyahWordsCacheRecord = Record<string, string[]>;
 
@@ -130,6 +134,8 @@ type ScrambleAyahState = {
   loading: boolean;
   error: string | null;
   solution: string[];
+  /** Latin transliteration per solution index, shown on that ayah's card */
+  latin: string[];
   /** All words in their original shuffled order; the bank is this minus the slot */
   tokens: WordToken[];
   slot: WordToken[];
@@ -491,6 +497,64 @@ export default function RememberPage() {
     return words;
   }
 
+  /** Latin transliteration for one ayah ('' when the API has none) */
+  async function fetchAyahLatin(surahId: number, ayah: number): Promise<string> {
+    const [latin] = await fetchAyahLatinMany([`${surahId}:${ayah}`]);
+    return latin ?? '';
+  }
+
+  /** Batch latin lookup with its own localStorage cache ('' means none available) */
+  async function fetchAyahLatinMany(references: string[]): Promise<string[]> {
+    const out: string[] = [];
+    const missing: string[] = [];
+
+    let stored: AyahLatinCacheRecord = {};
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(AYAH_LATIN_CACHE_STORAGE_KEY);
+        stored = raw ? (JSON.parse(raw) as AyahLatinCacheRecord) : {};
+      } catch {
+        window.localStorage.removeItem(AYAH_LATIN_CACHE_STORAGE_KEY);
+      }
+    }
+
+    for (const reference of references) {
+      if (stored[reference] !== undefined) out.push(stored[reference] ?? '');
+      else missing.push(reference);
+    }
+    if (!missing.length) return out;
+
+    const fetched: AyahLatinCacheRecord = {};
+    await Promise.all(
+      missing.map(async (reference) => {
+        try {
+          const response = await fetch(
+            `${AYAH_WORDS_API_BASE_URL}/${reference}?translations=57`
+          );
+          if (!response.ok) return;
+          const body = (await response.json()) as {
+            verse?: { translations?: Array<{ text?: string }> };
+          };
+          const text = (body.verse?.translations?.[0]?.text ?? '')
+            .replace(/<[^>]*>/g, '')
+            .trim();
+          fetched[reference] = text || null;
+        } catch {
+          // Latin text is decorative; a failed lookup leaves the card without it.
+        }
+      })
+    );
+
+    Object.assign(stored, fetched);
+    try {
+      window.localStorage.setItem(AYAH_LATIN_CACHE_STORAGE_KEY, JSON.stringify(stored));
+    } catch {
+      window.localStorage.removeItem(AYAH_LATIN_CACHE_STORAGE_KEY);
+    }
+    for (const reference of missing) out.push(fetched[reference] ?? '');
+    return out;
+  }
+
   async function playAyahAudioByKey(optionKey: string) {
     const [surahPart, ayahPart] = optionKey.split(':');
     const surahId = Number(surahPart);
@@ -784,7 +848,7 @@ export default function RememberPage() {
   }
 
   /** Fills a bank of shuffled tokens, rotating by one so it never starts already solved. */
-  function buildScrambleState(words: string[], uidPrefix = 'w'): ScrambleAyahState {
+  function buildScrambleState(words: string[], uidPrefix = 'w', latin: string[] = []): ScrambleAyahState {
     const solution = words;
     let tokens: WordToken[] = words.map((text, position) => ({
       uid: `${uidPrefix}-${position}`,
@@ -801,6 +865,7 @@ export default function RememberPage() {
       loading: false,
       error: null,
       solution,
+      latin,
       tokens,
       slot: [],
       isCorrect: false,
@@ -815,6 +880,7 @@ export default function RememberPage() {
     loading,
     error,
     solution: [],
+    latin: [],
     tokens: [],
     slot: [],
     isCorrect: false,
@@ -828,8 +894,11 @@ export default function RememberPage() {
     if (scrambleAyahs[ayah]) return;
     setScrambleAyahs((prev) => ({ ...prev, [ayah]: emptyEntry(true) }));
     try {
-      const words = await fetchAyahWords(surahId, ayah);
-      setScrambleAyahs((prev) => ({ ...prev, [ayah]: buildScrambleState(words) }));
+      const [words, latin] = await Promise.all([
+        fetchAyahWords(surahId, ayah),
+        fetchAyahLatin(surahId, ayah),
+      ]);
+      setScrambleAyahs((prev) => ({ ...prev, [ayah]: buildScrambleState(words, 'w', [latin]) }));
     } catch (error) {
       setScrambleAyahs((prev) => ({
         ...prev,
@@ -849,9 +918,16 @@ export default function RememberPage() {
     setOrderEntry(emptyEntry(true));
 
     try {
-      const range = await fetchAyahRange(surahId, startAyah, endAyah);
+      const from = Math.min(startAyah, endAyah);
+      const to = Math.max(startAyah, endAyah);
+      const [range, latins] = await Promise.all([
+        fetchAyahRange(surahId, startAyah, endAyah),
+        fetchAyahLatinMany(
+          Array.from({ length: to - from + 1 }, (_, index) => `${surahId}:${from + index}`)
+        ),
+      ]);
       if (orderRequestRef.current !== requestId) return;
-      setOrderEntry(buildScrambleState(range, 'a'));
+      setOrderEntry(buildScrambleState(range, 'a', latins));
     } catch (error) {
       if (orderRequestRef.current !== requestId) return;
       setOrderEntry(
@@ -892,7 +968,6 @@ export default function RememberPage() {
       if (!mismatches.length) return current;
       return { ...current, mismatchIndices: mismatches };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, orderEntry?.slot, orderEntry?.mismatchIndices]);
 
   function moveTokenToSlot(ayah: number, uid: string, insertAt?: number) {
@@ -1039,7 +1114,7 @@ export default function RememberPage() {
             if (!currentEntry || !currentEntry.successFlash) return current;
             return {
               ...current,
-              [ayah]: { ...buildScrambleState(currentEntry.solution), successCount: currentEntry.successCount },
+              [ayah]: { ...buildScrambleState(currentEntry.solution, 'w', currentEntry.latin), successCount: currentEntry.successCount },
             };
           });
         }, SUCCESS_RESET_MS);
@@ -1089,7 +1164,7 @@ export default function RememberPage() {
           orderResetTimer.current = null;
           setOrderEntry((current) =>
             current && current.successFlash
-              ? { ...buildScrambleState(current.solution, 'a'), successCount: current.successCount }
+              ? { ...buildScrambleState(current.solution, 'a', current.latin), successCount: current.successCount }
               : current
           );
         }, SUCCESS_RESET_MS);
@@ -1624,6 +1699,11 @@ export default function RememberPage() {
                             >
                               {token.text}
                             </p>
+                            {orderEntry.latin[Number(token.uid.split('-')[1])] ? (
+                              <p className="mt-1 text-xs italic text-gray-500">
+                                {orderEntry.latin[Number(token.uid.split('-')[1])]}
+                              </p>
+                            ) : null}
                             {orderEntry.mismatchIndices.includes(index) ? (
                               <p className="mt-1 text-xs font-medium text-red-700" dir="ltr">
                                 Belongs at position {Number(token.uid.split('-')[1]) + 1} —{' '}
@@ -1666,6 +1746,11 @@ export default function RememberPage() {
                         >
                           {token.text}
                         </span>
+                        {orderEntry.latin[Number(token.uid.split('-')[1])] ? (
+                          <span className="mt-1 block text-xs italic text-gray-500">
+                            {orderEntry.latin[Number(token.uid.split('-')[1])]}
+                          </span>
+                        ) : null}
                       </button>
                     ))}
                   </div>
@@ -1848,6 +1933,12 @@ export default function RememberPage() {
                     </div>
                   )}
                 </div>
+
+                {scrambleEntry.latin[0] ? (
+                  <p className="rounded-md border border-gray-200 bg-gray-50 p-2 text-xs italic text-gray-600">
+                    {scrambleEntry.latin[0]}
+                  </p>
+                ) : null}
 
                 {!scrambleEntry.isCorrect && !scrambleEntry.successFlash && !scrambleEntry.wrong && bankOf(scrambleEntry).length > 0 && (
                   <div
