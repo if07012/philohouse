@@ -74,6 +74,8 @@ const ayahMemoryCache = new Map<string, AyahApiData>();
 const ayahWordsMemoryCache = new Map<string, string[]>();
 /** Wrong answers are held this long so the user can see the mistakes before the reset */
 const WRONG_RESET_MS = 10_000;
+/** Long enough to read which ayah each wrong slot should hold */
+const ORDER_WRONG_RESET_MS = 30_000;
 /** Correct answers are held this long (with a message) before the next repetition resets */
 const SUCCESS_RESET_MS = 2_000;
 const shuffleWords = <T,>(items: T[]): T[] => {
@@ -1074,7 +1076,7 @@ export default function RememberPage() {
             ? { ...current, slot: [], wrong: false, mismatchIndices: [] }
             : current
         );
-      }, WRONG_RESET_MS);
+      }, ORDER_WRONG_RESET_MS);
       setOrderEntry({
         ...entry,
         successCount: Math.max(0, entry.successCount - 1),
@@ -1566,12 +1568,20 @@ export default function RememberPage() {
                           <span className="mt-1 min-w-5 rounded bg-gray-100 px-1 text-center text-xs font-semibold text-gray-600">
                             {index + 1}
                           </span>
-                          <p
-                            dir="rtl"
-                            className="font-quran-indopak text-xl leading-[2.2] whitespace-pre-line text-gray-900 sm:text-2xl"
-                          >
-                            {token.text}
-                          </p>
+                          <div className="flex-1">
+                            <p
+                              dir="rtl"
+                              className="font-quran-indopak text-xl leading-[2.2] whitespace-pre-line text-gray-900 sm:text-2xl"
+                            >
+                              {token.text}
+                            </p>
+                            {orderEntry.wrong && orderEntry.mismatchIndices.includes(index) ? (
+                              <p className="mt-1 text-xs font-medium text-red-700" dir="ltr">
+                                This ayah belongs at position{' '}
+                                {Number(token.uid.split('-')[1]) + 1}
+                              </p>
+                            ) : null}
+                          </div>
                         </li>
                       ))}
                     </ol>
@@ -1616,10 +1626,10 @@ export default function RememberPage() {
                     Correct {successTarget}x. The ayahs are in order.
                   </p>
                 ) : orderEntry.wrong ? (
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="space-y-2">
                     <p className="text-xs text-red-700">
                       Not quite — ayahs in red are out of place. Resetting in{' '}
-                      {Math.round(WRONG_RESET_MS / 1000)}s.
+                      {Math.round(ORDER_WRONG_RESET_MS / 1000)}s.
                     </p>
                     <button
                       type="button"
